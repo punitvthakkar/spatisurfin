@@ -179,6 +179,7 @@ void mapSolid(v2 c,v2 half,float yaw,float y0,float y1,uint8_t kind); struct Rai
 bool mapWater(float x,float z);      // true if open water (no bridge above)
 // ---- 40_city (C) 41_street (D) 42_landmarks (E): worker thread. lod 0 = full 128 m tile, lod 1 = far version (512 m chunk). An object belongs to the tile that holds its centroid / each road piece to the tile that holds its midpoint ----
 void cityTile(Mesh&,v2 lo,v2 hi,v3 origin,int lod); void streetTile(Mesh&,v2 lo,v2 hi,v3 origin,int lod); void landmarkTile(Mesh&,v2 lo,v2 hi,v3 origin,int lod);
+void birdsInit(); void birdsStep(float dt); void birdsDraw();   // 64: gulls, crows, a flock, pigeons
 void jannoTile(Mesh&,v2 lo,v2 hi,v3 origin,int lod); void jannoInit(); bool jannoOwns(int bld); bool jannoOwnsRoadside(v2 p); void jannoStep(float dt); void jannoDraw();   // 63: Stadtbahn at Jannowitzbruecke, SoVD
 void landmarkInit();          // after mapLoad, main thread, before any tile: find buildings, fill the owned set
 bool landmarkOwns(int bld);

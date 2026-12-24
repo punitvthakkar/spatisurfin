@@ -172,7 +172,7 @@ static void macFrame(){ if(!macRun)return; [macCtx makeCurrentContext];
   if(NSScreen.mainScreen.maximumPotentialExtendedDynamicRangeColorComponentValue>1.5&&!getenv("SPATI_SDR")){ NSOpenGLPixelFormatAttribute hd[]={NSOpenGLPFAOpenGLProfile,NSOpenGLProfileVersion4_1Core,NSOpenGLPFAAccelerated,NSOpenGLPFADoubleBuffer,NSOpenGLPFAColorFloat,NSOpenGLPFAColorSize,64,NSOpenGLPFAAlphaSize,16,0}; pf=[[NSOpenGLPixelFormat alloc] initWithAttributes:hd]; if(pf){gHdr=2;macView.wantsExtendedDynamicRangeOpenGLSurface=YES;macWin.colorSpace=NSColorSpace.extendedSRGBColorSpace;} } LOGI("screen output: %s",gHdr?"extended range, float":"8 bit");
   if(!pf)pf=[[NSOpenGLPixelFormat alloc] initWithAttributes:at]; macCtx=pf?[[NSOpenGLContext alloc] initWithFormat:pf shareContext:nil]:nil;
   if(!macCtx){ NSAlert*x=[NSAlert new]; x.messageText=@"Späti Surfin needs OpenGL 4.1"; [x runModal]; [NSApp terminate:nil]; return; }
-  [macWin makeKeyAndOrderFront:nil]; [NSApp activateIgnoringOtherApps:YES]; macCtx.view=macView; [macCtx makeCurrentContext]; GLint iv=0; [macCtx setValues:&iv forParameter:NSOpenGLContextParameterSwapInterval];   // the display link paces; waiting twice would stutter
+  macWin.restorable=NO; [macWin makeKeyAndOrderFront:nil]; if([NSProcessInfo.processInfo.arguments containsObject:@"--full"])dispatch_after(dispatch_time(DISPATCH_TIME_NOW,(int64_t)(.8*NSEC_PER_SEC)),dispatch_get_main_queue(),^{ if(!(macWin.styleMask&NSWindowStyleMaskFullScreen))[macWin toggleFullScreen:nil]; }); [NSApp activateIgnoringOtherApps:YES]; macCtx.view=macView; [macCtx makeCurrentContext]; GLint iv=0; [macCtx setValues:&iv forParameter:NSOpenGLContextParameterSwapInterval];   // the display link paces; waiting twice would stutter
   NSString*d=[[NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory,NSUserDomainMask,YES) firstObject] stringByAppendingPathComponent:getenv("SPATI_END")?@"SpatiSurfinMac/test":@"SpatiSurfinMac"]; [[NSFileManager defaultManager] createDirectoryAtPath:d withIntermediateDirectories:YES attributes:nil error:nil]; plDir=d.UTF8String;
   NSRect b=[macView convertRectToBacking:macView.bounds]; gW=(int)b.size.width;gH=(int)b.size.height;gDp=clampf(gH/540.f,1.f,6.f); [macCtx update]; for(auto&t:gTouch)t=Touch{-1};
   if(!rdInit())LOGI("rdInit failed"); appInit(); ready=true; macRun=true; IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep,kIOPMAssertionLevelOn,CFSTR("Späti Surfin"),&awake);
@@ -181,7 +181,7 @@ static void macFrame(){ if(!macRun)return; [macCtx makeCurrentContext];
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)a{ (void)a; return YES; } - (BOOL)applicationSupportsSecureRestorableState:(NSApplication*)a{ (void)a; return YES; }
 - (void)applicationWillTerminate:(NSNotification*)n{ (void)n; macCapture(false); if(macRun)[self wake:false]; }
 @end
-int main(){ @autoreleasepool{ [NSApplication sharedApplication]; NSApp.activationPolicy=NSApplicationActivationPolicyRegular; static SpatiApp*d; d=[SpatiApp new]; NSApp.delegate=d; [NSApp run]; } return 0; }
+int main(){ @autoreleasepool{ [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"ApplePersistenceIgnoreState"]; [NSUserDefaults.standardUserDefaults setBool:NO forKey:@"NSQuitAlwaysKeepsWindows"]; [NSApplication sharedApplication]; NSApp.activationPolicy=NSApplicationActivationPolicyRegular; static SpatiApp*d; d=[SpatiApp new]; NSApp.delegate=d; [NSApp run]; } return 0; }
 #else
 void plHaptic(Haptic){}
 void plQuit(){ exit(0); }
