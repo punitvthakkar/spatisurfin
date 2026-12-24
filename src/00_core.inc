@@ -1,4 +1,5 @@
 // Späti Surfin - generated from src/*.inc by build.sh. Map data (c) OpenStreetMap contributors (ODbL).
+#include <map>
 #include <cstdint>
 #include <cmath>
 #include <cstring>
