@@ -1,5 +1,7 @@
 // Späti Surfin - generated from src/*.inc by build.sh. Map data (c) OpenStreetMap contributors (ODbL).
 #include <map>
+#include <unordered_map>
+#include <functional>
 #include <cstdint>
 #include <cmath>
 #include <cstring>
@@ -155,6 +157,8 @@ void rdInst(GpuMesh,const m4*,const uint32_t*tint,int n);
 enum Pass{PS_MAIN,PS_SHADOW_STATIC,PS_SHADOW_DYN}; extern int gPass;     // rdDraw/rdInst = static, rdDrawAt = moving; the renderer skips the wrong ones per pass
 struct UiV{float x,y; float u,v; uint32_t rgba;}; void rdUI(const UiV*,int nVerts);   // triangles in native pixels, origin top left, alpha blended. u,v in [-1,1]: soft disc (alpha=1 inside unit circle, AA edge); u=v=0 = solid
 struct Camera{v3 eye,at; float fov;}; extern Camera gCam; bool rdVisible(v3 centre,float radius);   // fov vertical, radians
+extern bool gTour; extern v3 gTourDir; extern float gTourM;   // auto explorer: where the feet go while the city takes you along
+extern int gHdr;   // 0 normal screen, 1 HDR10 (PQ, BT.2020, 10 bit), 2 extended range (Mac). Set by the platform before rdInit
 extern v3 gSunDir; struct Stats{int draws,tris; float cpuMs,gpuMs,fps; size_t texBytes,meshBytes; int rh;}; extern Stats gStats; extern int gGfxMode; // 0 auto,1 120,2 battery saver
 // ---- 30_map (agent A) ----
 // Building footprint order: CCW seen from above with north up, i.e. sum(x_i*z_{i+1}-x_{i+1}*z_i) < 0. v2 is (x,z). So wall quad (p_i low, p_{i+1} low, p_{i+1} high, p_i high) faces OUT.
@@ -175,6 +179,7 @@ void mapSolid(v2 c,v2 half,float yaw,float y0,float y1,uint8_t kind); struct Rai
 bool mapWater(float x,float z);      // true if open water (no bridge above)
 // ---- 40_city (C) 41_street (D) 42_landmarks (E): worker thread. lod 0 = full 128 m tile, lod 1 = far version (512 m chunk). An object belongs to the tile that holds its centroid / each road piece to the tile that holds its midpoint ----
 void cityTile(Mesh&,v2 lo,v2 hi,v3 origin,int lod); void streetTile(Mesh&,v2 lo,v2 hi,v3 origin,int lod); void landmarkTile(Mesh&,v2 lo,v2 hi,v3 origin,int lod);
+void jannoTile(Mesh&,v2 lo,v2 hi,v3 origin,int lod); void jannoInit(); bool jannoOwns(int bld); bool jannoOwnsRoadside(v2 p); void jannoStep(float dt); void jannoDraw();   // 63: Stadtbahn at Jannowitzbruecke, SoVD
 void landmarkInit();          // after mapLoad, main thread, before any tile: find buildings, fill the owned set
 bool landmarkOwns(int bld);
 void streetInit(); void streetDraw();   // streetInit: after every mapLoad on the render thread

@@ -234,7 +234,8 @@ static void pySafe(float dt){ pyS.safeT+=dt; if(pyS.gnd&&pyS.safeT>.5f){ v3 p=gP
 
 static float pyMate(){return (gPerk.mate>0?1.35f:1.f)*(gFun.turbo?1.5f:1.f);}
 m4 vehTrickM(int);
-static v3 pyThumb(float&m){ if(gCamMode){m=0;return{0,0,0};} m=std::min(1.f,len(gIn.move)); if(m<.10f){m=0;return{0,0,0};} m=saturate((m-.10f)/.85f); float t=atan2f(gIn.move.x,gIn.move.y);
+bool gTour=false; v3 gTourDir={0,0,-1}; float gTourM=0;
+static v3 pyThumb(float&m){ if(gTour){m=gTourM;return m>0?gTourDir:v3{0,0,0};} if(gCamMode){m=0;return{0,0,0};} m=std::min(1.f,len(gIn.move)); if(m<.10f){m=0;return{0,0,0};} m=saturate((m-.10f)/.85f); float t=atan2f(gIn.move.x,gIn.move.y);
   // "ahead" means where you are already going: near straight up the thumb steers from the current heading, so centring it never pulls you back toward a camera that is still catching up.
   // Large angles (turn round, go left) and the moments while you look around use the view.
   float v=fabsf(gPl.speed)>len(v2{gPl.v.x,gPl.v.z})?fabsf(gPl.speed):len(v2{gPl.v.x,gPl.v.z}),w=std::max(gPl.mode==MD_FOOT?smoothstep(.07f,.30f,fabsf(t)):smoothstep(.45f,1.30f,fabsf(t)),1-smoothstep(.6f,1.5f,v));   // on foot only dead ahead keeps the heading, everything else goes where you point; on the board an angle is a carve

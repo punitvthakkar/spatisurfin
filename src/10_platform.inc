@@ -38,23 +38,26 @@ static void plImmersive(){ JNIEnv*E=plAct->env; jobject A=plAct->clazz; auto M=[
     if(d){ if((m=M(d,"setSystemUiVisibility","(I)V")))E->CallVoidMethod(d,m,5894);
       if((m=M(d,"getRootWindowInsets","()Landroid/view/WindowInsets;"))){ jobject in=E->CallObjectMethod(d,m); if(in&&(m=M(in,"getDisplayCutout","()Landroid/view/DisplayCutout;"))){ jobject c=E->CallObjectMethod(in,m); if(c){ jmethodID l=M(c,"getSafeInsetLeft","()I"),r=M(c,"getSafeInsetRight","()I"); if(l&&r){gInsetL=(float)E->CallIntMethod(c,l);gInsetR=(float)E->CallIntMethod(c,r);} } } } } }
   if(E->ExceptionCheck())E->ExceptionClear(); E->PopLocalFrame(nullptr); }
+static bool plHdrOk=false;   // asked on the UI thread
+static void plAskHdr(ANativeActivity*a){ JNIEnv*E=a->env; if(E->PushLocalFrame(16))return; auto call=[&](jobject o,const char*n,const char*sg)->jobject{ if(!o)return nullptr; jmethodID m=E->GetMethodID(E->GetObjectClass(o),n,sg); if(!m||E->ExceptionCheck()){E->ExceptionClear();return nullptr;} return E->CallObjectMethod(o,m); }; jobject d=call(call(a->clazz,"getWindowManager","()Landroid/view/WindowManager;"),"getDefaultDisplay","()Landroid/view/Display;"); if(d){ jmethodID m=E->GetMethodID(E->GetObjectClass(d),"isHdr","()Z"); if(m)plHdrOk=E->CallBooleanMethod(d,m); } if(E->ExceptionCheck())E->ExceptionClear(); E->PopLocalFrame(nullptr); }
 static void plMain(){
   EGLDisplay D=eglGetDisplay(EGL_DEFAULT_DISPLAY); eglInitialize(D,nullptr,nullptr); EGLConfig cf=nullptr; EGLint n=0;
   const EGLint ca[]={EGL_RENDERABLE_TYPE,EGL_OPENGL_ES3_BIT,EGL_SURFACE_TYPE,EGL_WINDOW_BIT,EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_ALPHA_SIZE,8,EGL_DEPTH_SIZE,0,EGL_SAMPLES,0,EGL_NONE};
-  eglChooseConfig(D,ca,&cf,1,&n); const EGLint xa[]={EGL_CONTEXT_MAJOR_VERSION,3,EGL_CONTEXT_MINOR_VERSION,2,EGL_NONE}; EGLContext C=eglCreateContext(D,cf,EGL_NO_CONTEXT,xa);
+  if(plHdrOk){ const char*x=eglQueryString(D,EGL_EXTENSIONS); const EGLint hb[]={EGL_RENDERABLE_TYPE,EGL_OPENGL_ES3_BIT,EGL_SURFACE_TYPE,EGL_WINDOW_BIT,EGL_RED_SIZE,10,EGL_GREEN_SIZE,10,EGL_BLUE_SIZE,10,EGL_ALPHA_SIZE,2,EGL_DEPTH_SIZE,0,EGL_SAMPLES,0,EGL_NONE}; EGLConfig cs[32]; EGLint k=0; if(x&&strstr(x,"EGL_EXT_gl_colorspace_bt2020_pq")&&eglChooseConfig(D,hb,cs,32,&k))for(int i=0;i<k&&!gHdr;i++){ EGLint b=0,a=0;eglGetConfigAttrib(D,cs[i],EGL_RED_SIZE,&b);eglGetConfigAttrib(D,cs[i],EGL_ALPHA_SIZE,&a); if(b==10&&a==2){cf=cs[i];n=1;gHdr=1;} } }
+  if(!gHdr)eglChooseConfig(D,ca,&cf,1,&n); LOGI("screen output: %s",gHdr?"HDR10, 10 bit":"8 bit"); const EGLint xa[]={EGL_CONTEXT_MAJOR_VERSION,3,EGL_CONTEXT_MINOR_VERSION,2,EGL_NONE}; EGLContext C=eglCreateContext(D,cf,EGL_NO_CONTEXT,xa);
   if(!n||C==EGL_NO_CONTEXT){LOGI("no ES 3.2 context");return;}
   EGLSurface S=EGL_NO_SURFACE; bool inited=false,active=false; double last=0,next=0,moved=0; int hz=0;
   while(1){ ANativeWindow*w; bool run,end; { std::unique_lock<std::mutex> l(plMx); plCv.wait(l,[&]{return plEnd||plWin!=plWinCur||plRun!=active||(plRun&&plWinCur);}); w=plWin;run=plRun;end=plEnd; }
     if((end||!run)&&active){active=false;if(inited)appPause();}
     if(end||w!=plWinCur){ if(S!=EGL_NO_SURFACE){eglMakeCurrent(D,EGL_NO_SURFACE,EGL_NO_SURFACE,EGL_NO_CONTEXT);eglDestroySurface(D,S);S=EGL_NO_SURFACE;}
-      if(!end&&w){ ANativeWindow_setBuffersGeometry(w,0,0,AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM); S=eglCreateWindowSurface(D,cf,w,nullptr); if(S==EGL_NO_SURFACE||!eglMakeCurrent(D,S,S,C))LOGI("surface failed %x",eglGetError()); eglSwapInterval(D,1); hz=0; }
+      if(!end&&w){ ANativeWindow_setBuffersGeometry(w,0,0,gHdr?AHARDWAREBUFFER_FORMAT_R10G10B10A2_UNORM:AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM); const EGLint pq[]={0x309D,0x3340,EGL_NONE}; S=eglCreateWindowSurface(D,cf,w,gHdr?pq:nullptr); if(gHdr&&S!=EGL_NO_SURFACE){eglSurfaceAttrib(D,S,0x3360,812*50000);eglSurfaceAttrib(D,S,0x3361,203*50000);} if(S==EGL_NO_SURFACE||!eglMakeCurrent(D,S,S,C))LOGI("surface failed %x",eglGetError()); eglSwapInterval(D,1); hz=0; }
       {std::lock_guard<std::mutex> l(plMx);plWinCur=end?nullptr:w;} plCv.notify_all(); }
     if(end)break;
     if(run&&!active){active=true;last=0;if(inited)appResume();}
     if(!active||S==EGL_NO_SURFACE)continue;
     EGLint W=0,H=0; eglQuerySurface(D,S,EGL_WIDTH,&W);eglQuerySurface(D,S,EGL_HEIGHT,&H); if(W>0&&H>0){gW=W;gH=H;}
     if(!inited){ if(!rdInit())LOGI("rdInit failed"); appInit(); inited=true; }
-    double t=plNow(); plTouches(); bool touch=false; for(auto&q:gTouch)touch|=q.down||q.ended; if(touch||fabsf(gPl.speed)>.15f||gState==GS_LOAD||moved==0)moved=t;
+    double t=plNow(); plTouches(); bool touch=false; for(auto&q:gTouch)touch|=q.down||q.ended; if(touch||fabsf(gPl.speed)>.15f||gTour||gState==GS_LOAD||moved==0)moved=t;
     int want=gState==GS_PAUSE&&!touch?30:gGfxMode==2?60:(t-moved<3||(gFun.fast&&gState==GS_PLAY))?120:60;
     if(want!=hz){hz=want;ANativeWindow_setFrameRate(plWin==w?w:plWinCur,(float)hz,ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_DEFAULT);next=0;} plTargetMs=1000.f/hz;
     if(hz<120){ if(next>t&&next-t<.05){usleep((useconds_t)((next-t)*1e6));t=plNow();} next=std::max(next+1.0/hz,t+.5/hz); }
@@ -70,7 +73,7 @@ static int plHapticCb(int fd,int,void*){ uint8_t b[16]; int n=(int)read(fd,b,16)
 void plHaptic(Haptic h){ if(!gFun.hap)return; static double last=0; double t=plNow(); if(t-last<.018&&h<HP_POP)return; last=t; if(plHp[1]>=0){uint8_t b=(uint8_t)h;(void)!write(plHp[1],&b,1);} }
 extern "C" __attribute__((visibility("default"))) void ANativeActivity_onCreate(ANativeActivity*a,void*,size_t){
   if(plHp[0]<0&&pipe2(plHp,O_NONBLOCK|O_CLOEXEC)==0){ ALooper*l=ALooper_forThread(); if(l)ALooper_addFd(l,plHp[0],ALOOPER_POLL_CALLBACK,ALOOPER_EVENT_INPUT,plHapticCb,nullptr); }
-  plAct=a; plDir=a->internalDataPath?a->internalDataPath:"."; for(auto&t:gTouch)t=Touch{-1};
+  plAct=a; if(!gHdr)plAskHdr(a); plDir=a->internalDataPath?a->internalDataPath:"."; for(auto&t:gTouch)t=Touch{-1};
   AConfiguration*c=AConfiguration_new();AConfiguration_fromAssetManager(c,a->assetManager);int d=AConfiguration_getDensity(c);AConfiguration_delete(c);gDp=d>60&&d<2000?d/160.f:2.8f;
   ANativeActivity_setWindowFlags(a,AWINDOW_FLAG_FULLSCREEN|AWINDOW_FLAG_KEEP_SCREEN_ON|AWINDOW_FLAG_LAYOUT_IN_SCREEN|AWINDOW_FLAG_LAYOUT_NO_LIMITS,0);
   auto*k=a->callbacks;
@@ -149,7 +152,7 @@ static void macSnap(){   // self test: SPATI_SNAP="3:a.png,6:b.png" writes the w
   static float e=getenv("SPATI_END")?atof(getenv("SPATI_END")):0; if(e>0&&t>e)[NSApp terminate:nil]; }
 static void macFrame(){ if(!macRun)return; [macCtx makeCurrentContext];
   if(macSized){ macSized=false; NSRect b=[macView convertRectToBacking:macView.bounds]; gW=std::max(320,(int)b.size.width);gH=std::max(200,(int)b.size.height); gDp=clampf(gH/540.f,1.f,6.f); [macCtx update]; }
-  static double last=0; double t=plNow(); float dt=last?(float)(t-last):1/120.f; last=t; bool any=macMx||macMy||macArmed&&false; for(int i=0;i<256;i++)any|=macKey[i]||macHit[i]; for(auto&q:gTouch)any|=q.down; if(any||fabsf(gPl.speed)>.15f||(gPl.mode==MD_VEHICLE&&fabsf(vehSpeed(gPl.veh))>.2f)||trRiding()||gState==GS_LOAD||!macMoved)macMoved=t;
+  static double last=0; double t=plNow(); float dt=last?(float)(t-last):1/120.f; last=t; bool any=macMx||macMy||macArmed&&false; for(int i=0;i<256;i++)any|=macKey[i]||macHit[i]; for(auto&q:gTouch)any|=q.down; if(any||fabsf(gPl.speed)>.15f||(gPl.mode==MD_VEHICLE&&fabsf(vehSpeed(gPl.veh))>.2f)||trRiding()||gTour||gState==GS_LOAD||!macMoved)macMoved=t;
   int want=gState==GS_PAUSE&&!any?60:t-macMoved<3||gFun.lapse?120:60; if(want!=macHz){ macHz=want; macLink.preferredFrameRateRange=CAFrameRateRangeMake(want==120?80:30,want,want); }   // power only when it can be seen
   static float best=16.7f; if(dt>.004f&&dt<.03f&&macHz==120)best=lerp(best,dt*1000,.02f); plTargetMs=macHz==60?16.7f:clampf(best,8.33f,16.7f);
   if(macCap&&!macLive())macCapture(false); else if(!macCap&&macArmed&&macLive()&&macWin.isKeyWindow&&NSApp.isActive&&!getenv("SPATI_END"))macCapture(true);
@@ -165,7 +168,9 @@ static void macFrame(){ if(!macRun)return; [macCtx makeCurrentContext];
   NSRect v=NSScreen.mainScreen.visibleFrame; CGFloat W=std::min<CGFloat>(v.size.width*.86,1760),H=std::min<CGFloat>(W*10/16,v.size.height*.88); macWin=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,W,H) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskMiniaturizable|NSWindowStyleMaskResizable backing:NSBackingStoreBuffered defer:NO];
   macWin.title=@"Späti Surfin"; macWin.collectionBehavior=NSWindowCollectionBehaviorFullScreenPrimary; macWin.minSize=NSMakeSize(720,450); macWin.backgroundColor=NSColor.blackColor; macWin.releasedWhenClosed=NO; macWin.acceptsMouseMovedEvents=YES; macWin.delegate=self; [macWin center]; [macWin setFrameAutosaveName:@"main"];
   macView=[[SpatiView alloc] initWithFrame:NSMakeRect(0,0,W,H)]; macView.wantsBestResolutionOpenGLSurface=YES; macWin.contentView=macView; [macWin makeFirstResponder:macView];
-  NSOpenGLPixelFormatAttribute at[]={NSOpenGLPFAOpenGLProfile,NSOpenGLProfileVersion4_1Core,NSOpenGLPFAAccelerated,NSOpenGLPFADoubleBuffer,NSOpenGLPFAColorSize,24,0}; NSOpenGLPixelFormat*pf=[[NSOpenGLPixelFormat alloc] initWithAttributes:at]; macCtx=pf?[[NSOpenGLContext alloc] initWithFormat:pf shareContext:nil]:nil;
+  NSOpenGLPixelFormatAttribute at[]={NSOpenGLPFAOpenGLProfile,NSOpenGLProfileVersion4_1Core,NSOpenGLPFAAccelerated,NSOpenGLPFADoubleBuffer,NSOpenGLPFAColorSize,24,0}; NSOpenGLPixelFormat*pf=nil;
+  if(NSScreen.mainScreen.maximumPotentialExtendedDynamicRangeColorComponentValue>1.5&&!getenv("SPATI_SDR")){ NSOpenGLPixelFormatAttribute hd[]={NSOpenGLPFAOpenGLProfile,NSOpenGLProfileVersion4_1Core,NSOpenGLPFAAccelerated,NSOpenGLPFADoubleBuffer,NSOpenGLPFAColorFloat,NSOpenGLPFAColorSize,64,NSOpenGLPFAAlphaSize,16,0}; pf=[[NSOpenGLPixelFormat alloc] initWithAttributes:hd]; if(pf){gHdr=2;macView.wantsExtendedDynamicRangeOpenGLSurface=YES;macWin.colorSpace=NSColorSpace.extendedSRGBColorSpace;} } LOGI("screen output: %s",gHdr?"extended range, float":"8 bit");
+  if(!pf)pf=[[NSOpenGLPixelFormat alloc] initWithAttributes:at]; macCtx=pf?[[NSOpenGLContext alloc] initWithFormat:pf shareContext:nil]:nil;
   if(!macCtx){ NSAlert*x=[NSAlert new]; x.messageText=@"Späti Surfin needs OpenGL 4.1"; [x runModal]; [NSApp terminate:nil]; return; }
   [macWin makeKeyAndOrderFront:nil]; [NSApp activateIgnoringOtherApps:YES]; macCtx.view=macView; [macCtx makeCurrentContext]; GLint iv=0; [macCtx setValues:&iv forParameter:NSOpenGLContextParameterSwapInterval];   // the display link paces; waiting twice would stutter
   NSString*d=[[NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory,NSUserDomainMask,YES) firstObject] stringByAppendingPathComponent:getenv("SPATI_END")?@"SpatiSurfinMac/test":@"SpatiSurfinMac"]; [[NSFileManager defaultManager] createDirectoryAtPath:d withIntermediateDirectories:YES attributes:nil error:nil]; plDir=d.UTF8String;
