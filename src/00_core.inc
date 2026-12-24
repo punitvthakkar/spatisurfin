@@ -179,7 +179,7 @@ bool landmarkOwns(int bld);
 void streetInit(); void streetDraw();   // streetInit: after every mapLoad on the render thread
 // ---- 50_player (F) ----
 enum Mode{MD_FOOT,MD_SKATE,MD_VEHICLE,MD_RIDE_U8}; struct Player{ v3 p,v; float yaw; Mode mode; int veh; float speed; }; extern Player gPl;
-struct Input{ float gas,brake; v2 move; v2 look; bool act,actDown,actUp,use,board; v2 flick; }; extern Input gIn;   // move: x right, y UP(+)=forward, length<=1; look: radians this frame, x right y up; act held, actDown/actUp edges; use, board one-frame edges; flick one-frame unit vector or 0
+struct Input{ float hop,hopCharge; float gas,brake; v2 move; v2 look; bool act,actDown,actUp,use,board; v2 flick; }; extern Input gIn;   // move: x right, y UP(+)=forward, length<=1; look: radians this frame, x right y up; act held, actDown/actUp edges; use, board one-frame edges; flick one-frame unit vector or 0
 void playerInit(v3 p,float yaw); void playerStep(float dt); void playerDraw(); void personDraw(const m4&root,int look,float phase,float speed,int pose);   // pose 0 walk 1 skate 2 sit/ride 3 idle 4 crouch 5 air. root at the feet
 // playerStep also sets gCam every step in all modes; F reads vehPos/vehYaw when driving
 extern int gScore; extern char gTrick[64]; extern float gTrickT;   // F writes, H shows
@@ -270,3 +270,12 @@ extern int gRadio; const char*auRadioName(int); const int RADIO_COUNT=5;     // 
 enum Haptic{HP_TICK,HP_SOFT,HP_POP,HP_HEAVY}; void plHaptic(Haptic);       // 10_platform: real phone haptics, any thread, cheap, silent on the Mac
 extern v3 gPromptPos; extern char gPromptKind;                              // main: world position of the thing gPrompt is about (bike saddle, car door, Späti door, train door); kind b bike/scooter, v vehicle, s Späti, u U8, t train, x get out, o get off, 0 none
 struct Fun{ uint8_t map=1,hap=1,moon=0,head=0,turbo=0,dance=0,gold=0,lapse=0,film=0,conf=0,fast=1,spare=0; }; extern Fun gFun; void funSave(); void funSet(int k);   // main: the playful settings, saved in fun.bin
+// ==== v7 ====
+// JUMP for everything: gIn.hopCharge 0..1 while the player is charging a jump in a vehicle (suspension squats), gIn.hop = charge (.25..1) on the one frame of release. In the air gIn.flick = trick, gIn.move = air control. On the board/foot the old act/actDown/actUp stay.
+// ---- 30_map (agent I) ---- sloping ground, also below street level: oriented rectangle, yaw as usual, height y0 at its back edge (-forward) to y1 at its front edge (+forward). Overrides pavement, quay walls and water inside it. Thread-safe, duplicates ignored, cleared by mapLoad
+void mapSlope(v2 c,v2 half,float yaw,float y0,float y1);
+// ---- hand-built places, same rules as 43_kotti ----
+void rathausTile(Mesh&,v2 lo,v2 hi,v3 origin,int lod); void rathausInit(); bool rathausOwns(int bld);                                   // 44_rathaus: Rotes Rathaus and ESMT Berlin
+void inselTile(Mesh&,v2 lo,v2 hi,v3 origin,int lod); void inselInit(); bool inselOwns(int bld); bool inselOwnsRoadside(v2 p); v2 inselStart(v2&lookAt); void inselDraw();   // 47_insel: Inselbruecke, grass slope, landing, Historischer Hafen, restaurant boat. inselDraw: moving things (boats bobbing, water glints), every pass
+bool inselNoGround(v2 p);                                                                                                         // D leaves out generic ground, quay wall and railing here
+void uferTile(Mesh&,v2 lo,v2 hi,v3 origin,int lod); void uferInit(); bool uferOwns(int bld); bool uferOwnsRoadside(v2 p);             // 48_ufer: Maerkisches Museum, Brazilian embassy, seating steps, the building line of Maerkisches Ufer / Wallstrasse / Inselstrasse
