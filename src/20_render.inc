@@ -1,0 +1,350 @@
+// ======== 20_render: one forward pass, two shadow maps, sky, UI ========
+int gPass=PS_MAIN; Camera gCam={{0,30,60},{0,10,0},1.0f}; v3 gSunDir={-.748f,.407f,.524f}; Stats gStats={}; int gGfxMode=0;
+struct RdMesh{GLuint vao,ivao,vb,ib;int n;int cn[5];v3 lo,hi,c;float r;size_t bytes;bool used;};
+struct RdProg{GLuint p;GLint vp,m,t,eye,sun,time,ss,sd,skp,res,amb,lay,hz,key,wx,wy,lc,sun2,time2,eye2;};
+static std::vector<RdMesh> rdM; static std::vector<int> rdFreeList; static RdProg rdPM[10],rdPS[2]; static float rdSkP[4]={0,1,0,2.6f},rdAmb[18],rdHz[6]={1.05f,.74f,.46f,.50f,.52f,.56f},rdLay=20; static GLuint rdSkyT,rdLeafT,rdPBlob; static GLint rdSkyHz,rdBlobL[3],rdSkyL2[2]; struct RdBlob{v3 c;v2 x;float hx,hz;}; static RdBlob rdBl[48]; static int rdBn=0; static GLuint rdPSky,rdPUI,rdTex[2],rdSh[2],rdShF[2],rdEmptyVao,rdUiVao,rdUiVb,rdInstVb,rdFb,rdFbR,rdCol,rdDep,rdQ[4]; static GLint rdSkyL[4],rdUiL;
+static m4 rdVP,rdCur,rdSV,rdDV; static v4 rdPl[6],rdMainPl[6]; static v3 rdShC={1e9f,0,0}; static bool rdDirty=true; static double rdShT=0; static int rdUsing=-1,rdFW=0,rdFH=0,rdSrcW=0,rdSrcH=0,rdInstOff=0,rdQn=0; static bool rdHasQ=false,rdMS=false; static float rdH=1080,rdCap=1080; static std::vector<UiV> rdUiBuf;
+const int RD_INST_CAP=4<<20; static uint8_t*rdInstPtr=nullptr;
+#ifdef __ANDROID__
+#define RD_HDR "#version 320 es\nprecision highp float;precision highp int;precision mediump sampler2DArray;precision highp sampler2DShadow;\n"
+static PFNGLFRAMEBUFFERTEXTURE2DMULTISAMPLEEXTPROC rdFT2DMS; static PFNGLRENDERBUFFERSTORAGEMULTISAMPLEEXTPROC rdRBMS; static PFNGLGETQUERYOBJECTUI64VEXTPROC rdGetQ;
+#elif defined(__EMSCRIPTEN__)
+#define RD_HDR "#version 300 es\nprecision highp float;precision highp int;precision mediump sampler2DArray;precision highp sampler2DShadow;\n"
+#else
+#define RD_HDR "#version 410 core\n"
+#endif
+static const char*rdVS=R"(
+layout(location=0) in vec3 aP; layout(location=1) in vec2 aM; layout(location=2) in vec4 aN; layout(location=3) in vec2 aUV; layout(location=4) in vec4 aC;
+#ifdef INST
+layout(location=5) in mat4 iM; layout(location=9) in vec4 iT;
+#define MM iM
+#define TT iT
+#else
+uniform mat4 uM; uniform vec4 uT;
+#define MM uM
+#define TT uT
+#endif
+uniform mat4 uVP; uniform float uTime;
+#ifdef SHADOW
+out vec3 vLf;
+#else
+uniform vec3 uEye; out vec3 vR; out vec3 vN; out vec2 vUV; out mediump vec4 vC; out mediump float vAO; flat out int vMat;
+#endif
+void main(){ vec4 w=MM*vec4(aP/64.,1.); int fl=int(aN.w); if((fl&1)!=0){float k=.05;w.xz+=k*vec2(sin(uTime*1.7+w.x*.7+w.y),cos(uTime*1.3+w.z*.8+w.y*.6));}
+  gl_Position=uVP*w;
+#ifndef SHADOW
+  vR=w.xyz-uEye; vN=mat3(MM)*aN.xyz; vMat=int(aM.x+.5); vAO=aM.y/255.; vUV=aUV/(vMat==19||vMat==31||vMat==40?65535.:256.); vC=aC*TT;
+#else
+  vLf=vec3(aUV/65535.,abs(aM.x-40.)<.5?1.:0.);
+#endif
+})";
+static const char*rdFSh="in vec3 vLf;uniform mediump sampler2D uLeaf;void main(){if(vLf.z>.5&&texture(uLeaf,vLf.xy).a<.4)discard;}";
+static const char*rdSkyFn=R"(
+uniform vec3 uSun,uKey; uniform float uTime; uniform vec4 uSkP,uWx,uWy; uniform vec2 uRes;
+mediump vec3 lin(mediump vec3 c){return c*c*(c*.3+.7);}
+mediump float lum(mediump vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
+float h21(vec2 p){ vec3 q=fract(p.xyx*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
+uniform mediump sampler2D uNoise; uniform mediump vec3 uHz[2];
+mediump vec4 vn4(vec2 p){ vec2 i=floor(p),f=p-i; f=f*f*(3.-2.*f); return textureLod(uNoise,(i+f+.5)*(1./128.),0.); }
+mediump float vn(vec2 p){ return vn4(p).x; }
+mediump vec3 hazeC(vec3 d){ return mix(uHz[1],uHz[0],pow(clamp(dot(normalize(d.xz),normalize(uSun.xz))*.5+.5,0.,1.),2.)); }
+vec3 skyL(vec3 d,float lod){ return skyLow(d); }
+vec3 tone(vec3 c){ vec2 q=gl_FragCoord.xy/uRes-.5; c*=uSkP.w*(1.-dot(q,q)*.38)*vec3(1.025,1.,.955);
+  c=mat3(.842479,.0423282,.0423757,.0784336,.8784686,.0784336,.0792237,.0791661,.879143)*c; c=(clamp(log2(max(c,vec3(1e-5))),-12.47393,4.026069)+12.47393)/16.5;
+  vec3 x2=c*c,x4=x2*x2; c=15.5*x4*x2-40.14*x4*c+31.96*x4-6.868*x2*c+.4298*x2+.1191*c-.00232;
+  c=pow(max(c,vec3(0)),vec3(mix(1.50,1.55,uSkP.y))); float l=lum(c); c=l+(c-l)*mix(1.26,1.20,uSkP.y); c*=mix(1.10,1.,uSkP.y);
+  c=mat3(1.196879,-.0528969,-.0529716,-.0980209,1.1519031,-.0980435,-.0990297,-.0989612,1.1510737)*c;
+  return clamp(c+(h21(gl_FragCoord.xy+fract(uTime)*61.)-.5)*.02,0.,1.); }
+)";
+static const char*rdFS=R"(
+in vec3 vR; in vec3 vN; in vec2 vUV; in mediump vec4 vC; in mediump float vAO; flat in int vMat; out mediump vec4 oC;
+uniform vec3 uEye; uniform mat4 uSS,uSD; uniform sampler2DArray uTex,uTexN; uniform mediump sampler2D uLeaf; uniform sampler2DShadow uShS,uShD; uniform vec3 uAmb[6]; uniform float uLay; uniform highp sampler2D uLm,uLt,uRf; uniform vec4 uLc;
+vec3 lamps(vec3 w,vec3 n,float f){ vec2 q=w.xz+n.xz*f; vec2 a=(q-uLc.xy)/256.+.5,b=(q-uLc.zw)/96.+.5; vec2 e=abs(a-.5); float ed=smoothstep(.495,.44,max(e.x,e.y)); vec3 c=texture(uLm,a).rgb*ed+(1.-ed)*uSkP.z*((n.y>.7&&(vMat==5||vMat==4||w.y>1.5))?.08:1.)*vec3(1.2,.62,.26)*(.12+1.1*smoothstep(.62,.92,vn(w.xz*.055)))*exp(-max(w.y,0.)*.22); e=abs(b-.5); if(max(e.x,e.y)<.49)c+=texture(uLt,b).rgb; float h=max(w.y-3.2,0.)*.42; c*=uWy.x/(1.+h*h)*(1.-.45*(1.-abs(n.y))); return c/(1.+.42*lum(c)); }
+const float TS[32]=float[32](4.,2.4,2.,2.,2.2,3.,3.,3.4,2.,2.,3.,3.,2.4,4.,3.2,2.,2.4,1.,1.6,1., 4.,3.,2.4,3.,2.,1.,2.4,2.4,1.5,9.,9.,1.);
+const int FB[12]=int[12](0,7,11,14,15,7,18,4,3,6,6,19);
+vec3 gI; float gG;
+float pcf4(sampler2DShadow s,vec3 p,float e){ return .25*(texture(s,p+vec3(-e,-e*.4,0))+texture(s,p+vec3(e*.4,-e,0))+texture(s,p+vec3(e,e*.4,0))+texture(s,p+vec3(-e*.4,e,0))); }
+float pcfR(sampler2DShadow s,vec3 p,float e){ float a=gG*6.2832; vec2 u=vec2(cos(a),sin(a))*e,v=vec2(-u.y,u.x); return .25*(texture(s,vec3(p.xy+u*.45,p.z))+texture(s,vec3(p.xy-u*.85,p.z))+texture(s,vec3(p.xy+v*.65,p.z))+texture(s,vec3(p.xy-v,p.z))); }
+mediump float shadow(vec3 w,vec3 n,float d){ mediump float r=1.; vec3 p=(uSS*vec4(w+n*.22,1.)).xyz; vec2 q=abs(p.xy-.5)*2.; float f=smoothstep(1.,.88,max(q.x,q.y)); if(f>0.)r=mix(1.,d<60.?pcfR(uShS,p,.00085):texture(uShS,p),f);
+  if(d<45.){ p=(uSD*vec4(w+n*.07,1.)).xyz; q=abs(p.xy-.5)*2.; if(max(q.x,q.y)<.98)r=min(r,pcfR(uShD,p,.0011)); } return r; }
+mediump vec3 ambient(mediump vec3 n){ mediump vec3 q=n*n; return q.x*(n.x>0.?uAmb[0]:uAmb[1])+q.y*(n.y>0.?uAmb[2]:uAmb[3])+q.z*(n.z>0.?uAmb[4]:uAmb[5]); }
+vec3 refl(vec3 r,float rough){ vec3 s=skyL(normalize(vec3(r.x,max(r.y,.03),r.z)),rough*6.5+.5); float a=atan(r.x,r.z)*9.; float roof=.10+.13*vn(vec2(a,3.)); vec3 b=(uAmb[3]*.45+uKey*.045)*(.6+.6*vn(vec2(a*3.,r.y*30.))); return mix(b,s,smoothstep(roof-.03-rough*.4,roof+.03+rough*.4,r.y)); }
+vec3 shelf(vec2 f,vec2 id){ if(f.y>2.5)return vec3(.45,.42,.38); float g=fract(f.y*2.6); vec3 c; if(uLay>31.5)c=lin(texture(uTex,vec3(fract(f*vec2(.42,.42)+id*.25)*vec2(.98)+.01,31.)).rgb)*1.3; else { vec2 k=floor(vec2(f.x*9.,f.y*2.6)); float b=h21(k+id); c=lin(.25+.5*vec3(b,fract(b*7.3),fract(b*3.7))); c=mix(vec3(lum(c)),c,.6); } return c*(.35+.65*smoothstep(1.,.5,g)); }
+vec3 room(vec3 V,vec3 n,vec3 T,vec2 uv,float shop,out vec2 tilt){
+  vec3 o=uEye+vR-T*uv.x-vec3(0,uv.y,0); vec3 R=shop>.5?vec3(5.,3.4,5.):vec3(3.4,3.1,3.8); vec2 a=uv+vec2(.9,shop>.5?.2:.8),cell=floor(a/R.xy); vec2 id=floor(vec2(o.x+o.z*1.7,o.y*.9+o.z*.3)*1.3+.5)+cell*7.; float h=h21(id),h2=h21(id+19.7),h3=h21(id+5.3);
+  float pane=floor(uv.x/.58); tilt=vec2(h21(id+pane*3.1)-.5,h21(id+pane*5.7+2.)-.5)*(shop>.5?.012:.05);
+  float lit=shop>.5?1.:step(1.-uWy.y,h); vec3 p=vec3(a-cell*R.xy,0.),d=vec3(dot(V,T),V.y,max(-dot(V,n),.03)); vec3 t=vec3((d.x>0.?R.x-p.x:-p.x)/(abs(d.x)<1e-4?1e-4:d.x),(d.y>0.?R.y-p.y:-p.y)/(abs(d.y)<1e-4?1e-4:d.y),R.z/d.z);
+  float k=min(t.x,min(t.y,t.z)); vec3 q=p+d*k,c; vec3 wall=mix(mix(vec3(.50,.44,.36),vec3(.30,.37,.38),h2),vec3(.42,.20,.14),step(.8,h3)); bool bk=k==t.z;
+  if(k==t.y)c=d.y>0.?vec3(.62,.60,.56):(shop>.5?vec3(.24,.21,.18)*(.8+.2*step(.04,fract(q.x*2.))):vec3(.20,.12,.07));
+  else if(shop>.5)c=shelf(bk?q.xy:q.zy,id);
+  else { c=wall; vec2 f=bk?q.xy:q.zy; c=mix(c,vec3(.07,.05,.04),step(abs(f.x-1.-h3*1.4),.5)*step(f.y,1.3+h)); c=mix(c,vec3(.30,.22,.16)*(.5+h2),step(abs(f.x-2.5),.3)*step(abs(f.y-1.9),.24)); }
+  vec3 lp=q-vec3(R.x*.5,R.y*.8,R.z*.5); vec3 e=lit>.5?(shop>.5?vec3(1.15,1.,.80):(h3<.16?vec3(.35,.60,1.25)*(.7+.3*sin(uTime*7.+h*40.)*sin(uTime*3.1+h2*9.)):h3>.975?vec3(1.3,.42,.50):mix(vec3(1.8,1.0,.42),vec3(1.7,1.25,.8),h2)))*(uWy.z*1.7)/(1.+dot(lp,lp)*.25):(uAmb[2]*.55+uKey*.035)*exp(-q.z*.4)+.012; c*=e;
+  if(shop<.5){ float u=uv.x,fold=.72+.28*sin(uv.x*(38.+h*20.)+sin(uv.y*2.)); vec3 cc=mix(vec3(.60,.58,.53),h3>.5?vec3(.42,.33,.22):vec3(.30,.33,.36),step(.55,h3))*fold; float cu=h2>.62?.72:h2>.25?max(smoothstep(.30,.27,u),smoothstep(.78,.81,u)*step(u,1.6)):0.; if(h2>.9&&uv.y>.9)cu=.95; c=mix(c,cc*(lit>.5?vec3(.62,.38,.17)*uWy.z*1.3:uAmb[2]*.45+uKey*.02),cu); } return c; }
+void main(){
+  float dist=length(vR); vec3 V=vR/dist,N=normalize(vN),T; vec3 W=vR+uEye; int m=vMat; T=abs(N.y)>.7?vec3(1,0,0):normalize(cross(vec3(0,1,0),N)); gG=fract(52.98292*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+  mediump vec3 tint=lin(vC.rgb); if(m!=42)tint=mix(vec3(lum(tint)),tint,m<32?.80:.88); mediump vec3 alb=tint,emi=vec3(0); vec3 n=N; mediump float rough=.8,F0=.04,env=0.,trans=0.,ao=vAO,met=0.;
+  vec3 d1=dFdx(vR),d2=dFdy(vR); vec2 u1=dFdx(vUV),u2=dFdy(vUV);
+#if CLS==0
+  if(m<32){ int L=float(m)<uLay?m:FB[m-20]; vec2 uv=vUV/TS[m]; float l=float(L); mediump vec3 c=texture(uTex,vec3(uv,l)).rgb; bool gr=N.y>.7; mediump vec4 A=vn4(W.xz*.11+W.y*vec2(.09,.13)),M=vn4(W.xz*.43+W.y*vec2(.5,.31)); mediump float big=A.x,mid=M.x;
+    if(gr&&dist<13.&&(m<1||(m>=4&&m<=7)||m==20||m==27||m==14)){ mediump vec3 c2=texture(uTex,vec3(uv.yx*vec2(.83,-.83)+.37,l)).rgb; c=mix(c,c2,smoothstep(.35,.65,M.y)*smoothstep(13.,8.,dist)); }
+    alb=lin(c)*tint; alb*=.84+.20*big+.14*mid;
+    if(dist<34.){ mediump vec3 q=texture(uTexN,vec3(uv,l)).rgb; rough=clamp(q.z,.2,1.); mediump vec2 b=(q.xy*2.-1.)*smoothstep(34.,18.,dist)*1.25; vec3 a=cross(d2,N),e=cross(N,d1),t=a*u1.x+e*u2.x,bt=a*u1.y+e*u2.y; float im=max(dot(t,t),dot(bt,bt)); if(im>1e-14)n=normalize(N+(t*b.x+bt*b.y)*inversesqrt(im)); }
+    if(abs(N.y)<.45&&dist<160.&&((m>=6&&m<=11)||m==14||(m>=21&&m<=23)||m>=29)){ float hx=dot(W,T); mediump vec4 S=vn4(vec2(hx*3.1,W.y*.19)); mediump float foot=exp(-max(W.y-.1,0.)*1.5)*(.55+.6*S.z); alb*=1.-(m==6||m==7||m==21?.13:.05)*smoothstep(.30,.75,S.x*(.4+S.y*.8))-.07*smoothstep(.55,.85,A.z); if((m==11||m==10)&&dist<60.){ vec2 bk=vec2(hx/1.35+floor(W.y/.62)*.5,W.y/.62),bf=abs(fract(bk)-.5); float jw=max(fwidth(bk.y),.02); alb*=1.-.30*(1.-smoothstep(0.,jw*1.5,.5-bf.y))*(1.-smoothstep(30.,60.,dist))-.18*(1.-smoothstep(0.,jw,.5-bf.x))*(1.-smoothstep(30.,60.,dist)); alb*=.93+.14*h21(floor(bk)); } alb=mix(alb,alb*vec3(.42,.38,.33),clamp(foot,0.,.85)*.45); }
+    if(m==29||m==30){ vec2 fi=floor(vUV/vec2(1.5,3.))+floor(W.xz*.02); if(h21(fi+3.)>1.-uWy.y)emi=mix(vec3(.75,.42,.16),vec3(.62,.50,.34),h21(fi+9.))*uWy.z*(1.-smoothstep(.05,.22,lum(lin(c)))); }
+    if(m==5){ mediump float g=lum(alb); alb=g*mix(vec3(.86,1.08,.34),vec3(.66,1.02,.28),big)*(.62+.25*mid); alb=mix(alb,vec3(.19,.17,.09)*(.6+.8*mid),smoothstep(.74,.90,M.z)*.35); trans=.08; }
+    if((m==0||m==20)&&gr){ alb=mix(vec3(lum(alb)),alb,.4)*vec3(1.45,1.40,1.33); if(tint.r>tint.g*1.3)alb=lum(alb)*vec3(1.75,.80,.55); if(dist<90.){ vec2 g=W.xz*vec2(.17,.11),gc=floor(g),gf=g-gc; float h=h21(gc+3.); if(h>.80){ vec2 z=smoothstep(vec2(.10),vec2(.11),gf)*smoothstep(vec2(.37+h*.3),vec2(.36+h*.3),gf); alb*=mix(1.,.66,z.x*z.y); } }
+      if(dist<35.){ mediump float cr=abs(vn(W.xz*.55)+.5*vn(W.xz*2.9)-.72); alb*=mix(mix(1.,.62,smoothstep(.45,.75,A.y)),1.,smoothstep(.0,.009+dist*.0008,cr)); }
+      alb*=1.-.30*smoothstep(.80,.94,M.w); mediump float damp=smoothstep(.72,.86,A.w+.12*(mid-.5))*min(uWx.x*3.,1.); alb*=1.-.45*damp; rough=mix(rough,.18,damp*.85); env=damp*.8; n=normalize(mix(n,N,damp*.8)); }
+    if(m==10||m==9)alb=mix(vec3(lum(alb)),alb,.62); if(m==16)alb=mix(vec3(lum(alb)),alb,.55)*vec3(.92,1.,.97); if(m==15||m==16||m==24){F0=.12;env=.35;} alb=min(alb,vec3(.8)); }
+#elif CLS==2
+  { vec3 c=texture(uTex,vec3(vUV,float(m)<uLay?float(m):19.)).rgb; if(m==19&&max(c.r,max(c.g,c.b))<.06)discard; c=lin(c); alb=mix(vec3(lum(c)),c,.85)*tint*.85; rough=.5; emi=alb*(m==31?.5:.12)*uWy.z; }
+#elif CLS==1
+  { float shop=m==33?1.:0.; vec2 tl=vec2(0); vec3 c=vec3(.028,.031,.035),far=mix(vec3(.030,.033,.037),vec3(.17,.14,.10),shop); vec3 oo=W-T*vUV.x-vec3(0,vUV.y,0); vec2 fi=floor(vec2(oo.x+oo.z*1.7,oo.y*.9+oo.z*.3)*1.3+.5)+floor((vUV+vec2(.9,shop>.5?.2:.8))/(shop>.5?vec2(5.,3.4):vec2(3.4,3.1)))*7.; float fh=h21(fi),fh2=h21(fi+19.7); far=shop>.5?vec3(.60,.48,.33)*uWy.z:fh>1.-uWy.y?mix(vec3(.62,.34,.13),vec3(.55,.42,.27),fh2)*uWy.z*.9:uAmb[2]*.11+uKey*.006; if(dist<20.){ c=room(V,N,T,vUV,shop,tl); c=mix(c,far,smoothstep(12.,20.,dist)); }
+    else c=far; if(dist>=20.)tl=vec2(h21(floor(W.xz*.7+W.y*.31))-.5,h21(floor(W.zx*.7+W.y*.31)+5.)-.5)*.05; vec2 w=tl+(vec2(vn(vUV*1.7+tl*90.),vn(vUV*1.9+9.+tl*70.))-.5)*.022; n=normalize(N+T*w.x+vec3(0,w.y,0)); emi=c*mix(vec3(1),tint,.4); alb=vec3(.0); rough=.05; env=1.; F0=.12; }
+#endif
+#if CLS==0
+  else if(m==34){ env=1.; F0=.05; rough=.12; alb*=.85; if(dist<14.){ float f=h21(floor(vUV*500.)); alb*=.88+.35*f*step(.6,f); } alb=mix(alb,vec3(.16,.14,.11),.12*vn(W.xz*3.+W.y*5.)+.25*smoothstep(.55,.2,W.y)); }
+  else if(m==35){ alb=mix(vec3(.010,.013,.014),tint,.10); env=1.; F0=.08; rough=.05; }
+  else if(m==36){ F0=.62; env=1.; met=1.; alb*=.12; rough=.18; }
+  else if(m==37){ alb=min(alb*.7,vec3(.05))+.01; rough=.85; }
+  else if(m==38){ rough=.5; trans=.15; F0=.03; }
+  else if(m==39){ rough=1.; if(dist<18.)alb*=.72+.36*vn(vUV*140.)+.12*vn(vUV*9.); }
+  else if(m==41){ float t=uTime; vec2 p=W.xz; float fd=1./(1.+dist*.016); vec2 g=vec2(cos(p.x*.9+t*1.1+p.y*.4)+.6*cos(p.x*2.3-t*1.7+p.y*1.9),cos(p.y*1.1-t*.9+p.x*.3)+.6*cos(p.y*2.9+t*1.9-p.x*1.4))*.020+(vec2(vn(p*2.7+t*.6),vn(p*2.7-t*.5+9.))-.5)*.10+(vec2(vn(p*7.+t),vn(p*7.-t+4.))-.5)*.05; n=normalize(vec3(g.x*fd,1.,g.y*fd)); alb=vec3(.030,.040,.022); env=1.; F0=.025; rough=.07+.1*(1.-fd); }
+  else if(m==42){ emi=tint*1.9*uWy.z; alb=tint*.3; }
+  else if(m==43){ rough=.8; if(dist<60.)alb*=.88+.24*vn(W.xz*1.3+W.y*1.7); }
+#endif
+  float wetR=0.,pud=0.;
+#if CLS==0
+  bool grd=N.y>.7&&W.y<.6&&m<32; if(uWx.x>.01&&m!=41&&m!=42){ float w=uWx.x*(N.y>.3?1.:.45); if(grd){ float z=vn(W.xz*.16+5.)*.7+vn(W.xz*.9)*.3; pud=smoothstep(.70-.24*uWx.x,.78-.22*uWx.x,z)*uWx.x*(m==5||m==4?.3:1.); wetR=w; }
+    if(m<34||m==43){ alb*=1.-.45*w; rough=mix(rough,.34,w); } if(pud>0.){ rough=mix(rough,.04,pud); n=normalize(mix(n,N+vec3(vn(W.xz*5.+uTime*1.6)-.5,0.,vn(W.xz*5.-uTime*1.4)-.5)*.05*uWx.w,pud)); alb*=1.-.4*pud; } }
+  if(uWx.y>.01&&N.y>.3&&m!=41&&m!=42&&m!=38&&m!=39&&m!=35){ float nz=vn(W.xz*.8)*.55+vn(W.xz*4.)*.3+vn(W.xz*.13)*.15,cv=uWx.y; bool rd=(m==0||m==20||m==1)&&W.y<.4; if(rd)cv*=.62-.25*smoothstep(.45,.6,vn(vec2(W.x*.9,W.z*.9)*.7)); float sn=smoothstep(-.10,.16,cv*1.2-nz)*smoothstep(.35,.75,N.y); alb=mix(alb,rd?vec3(.52,.54,.57):vec3(.80,.83,.88),sn); rough=mix(rough,.75,sn); n=normalize(mix(n,N+vec3(vn(W.xz*2.3)-.5,0.,vn(W.zx*2.3)-.5)*.25,sn)); F0=mix(F0,.03,sn); env*=1.-sn; wetR*=1.-sn; if(dist<25.&&sn>.5&&h21(floor(W.xz*70.)+floor(uEye.xz*4.))>.992)emi+=(uKey*.5+lamps(W,N,0.))*.9; }
+#endif
+  float nl=dot(n,uSun),nv=max(-dot(n,V),.03),sh=1.; if(nl>-.1||trans>0.)sh=dot(N,uSun)>-.05||trans>0.?shadow(W,N,dist):0.;
+  vec3 sunC=uKey; vec3 amb=ambient(n)*ao*ao; amb*=mix(1.,.55,(1.-smoothstep(0.,2.2,W.y))*(1.-abs(N.y)));
+  vec3 lm=lamps(W,N,1.1); amb+=lm*(.55+.45*ao); vec3 dif=sunC*max(nl,0.)*sh; if(trans>0.)dif+=sunC*vec3(1.05,1.,.38)*trans*sh*ao*(.22*max(-nl,0.)+.50*pow(max(dot(V,uSun),0.),5.)+.06);
+  vec3 H=normalize(uSun-V),f0=mix(vec3(F0),tint*F0+.08,met); float nh=max(dot(n,H),0.),lh=max(dot(uSun,H),0.),al=max(rough*rough,.004),a2=al*al,dd=nh*nh*(a2-1.)+1.,sp=min(a2/(12.57*dd*dd*max(lh*lh,.1)*(rough+.5)),40.);
+  vec3 col=alb*(dif+amb)*(1.-met*.8)+sunC*sh*max(nl,0.)*sp*f0; vec3 F=f0+(max(vec3(1.-rough),f0)-f0)*pow(1.-nv,5.);
+  if(env>0.)col=mix(col,col*(1.-F),env)+emi*(1.-F)+refl(reflect(V,n),rough)*F*env*(.4+.6*ao); else col+=emi+ambient(reflect(V,n))*F*ao*ao*.6;
+  #if CLS==0
+  if(wetR>.02){ vec3 R=reflect(V,n); vec2 sc=gl_FragCoord.xy/uRes+(n.xz-N.xz)*vec2(.10,.16)/(1.+dist*.05); float st=(.006+.16*rough)/(1.+dist*.02); vec4 q=(texture(uRf,sc)+texture(uRf,sc-vec2(0.,st))+texture(uRf,sc+vec2(0.,st))+texture(uRf,sc-vec2(0.,st*2.1)))*.25*uWy.w; vec3 rc=q.rgb+refl(R,rough)*(1.-clamp(q.a,0.,1.)); float f=(.045+.955*pow(1.-nv,5.))*mix(.55,1.,pud)+.05*wetR+.07*pud; col=mix(col,rc,clamp(f*wetR*(.25+.75*max(pud,smoothstep(.35,.75,vn(W.xz*.27+9.)))),0.,.9)); }
+#endif
+  float hh=exp(-max(W.y,0.)*.018),fog=1.-exp(-max(dist-40.,0.)*uWx.z*(.4+.6*hh)); mediump vec3 hc=hazeC(V); col=mix(col,hc,fog*.9);
+  oC=vec4(tone(col),1.); })";
+static const char*rdLeafFS=R"(
+in vec3 vR; in vec3 vN; in vec2 vUV; in mediump vec4 vC; in mediump float vAO; flat in int vMat; out mediump vec4 oC;
+uniform vec3 uEye; uniform mat4 uSS; uniform mediump sampler2D uLeaf; uniform sampler2DShadow uShS; uniform mediump vec3 uAmb[6]; uniform highp sampler2D uLm; uniform vec4 uLc; vec3 lampL(vec3 w){ float h=max(w.y-6.,0.)*.2; vec2 a=(w.xz-uLc.xy)/256.+.5,e=abs(a-.5); return texture(uLm,a).rgb*smoothstep(.495,.44,max(e.x,e.y))*uWy.x*.8/(1.+h*h); }
+void main(){ float dist=length(vR); mediump vec4 q=texture(uLeaf,vUV); mediump float a=q.a,cu=.40+.10*smoothstep(15.,90.,dist),alpha=clamp((a-cu)/max(fwidth(a)*.5,.01)+.5,0.,1.); if(alpha<.3)discard;
+  vec3 V=vR/dist,N=normalize(vN),W=vR+uEye; mediump vec3 tint=lin(vC.rgb),ch=tint/(lum(tint)+.02); mediump float hv=vn(W.xz*.11+3.),ao=vAO; mediump vec3 alb=lin(q.rgb)*mix(vec3(1),ch,.35)*mix(vec3(.90,.95,.72),vec3(1.24,1.02,.66),hv); alb=mix(vec3(lum(alb)),alb*vec3(.94,.96,1.),.72)*.80; alb=mix(alb,vec3(.78,.81,.86),uWx.y*.75*smoothstep(.1,.7,N.y+.4*hv-.1)); 
+  vec3 p=(uSS*vec4(W+N*.25,1.)).xyz; vec2 z=abs(p.xy-.5)*2.; mediump float sh=max(z.x,z.y)<.97?texture(uShS,p):1.,nl=dot(N,uSun); mediump vec3 sunC=uKey;
+  mediump vec3 col=alb*(mix(uAmb[3],uAmb[2],N.y*.5+.5)*ao*1.35+lampL(W)+sunC*max(nl,0.)*sh+sunC*vec3(1.05,1.,.38)*.9*sh*ao*(.22*max(-nl,0.)+.50*pow(max(dot(V,uSun),0.),5.)+.06));
+  float fog=1.-exp(-max(dist-40.,0.)*uWx.z*(.4+.6*exp(-max(W.y,0.)*.018))); oC=vec4(tone(mix(col,hazeC(V),fog*.9)),alpha); })";
+static const char*rdRfFS=R"(
+in vec3 vR; in vec3 vN; in vec2 vUV; in mediump vec4 vC; in mediump float vAO; flat in int vMat; out highp vec4 oC;
+uniform vec3 uEye; uniform sampler2DArray uTex; uniform mediump sampler2D uLeaf; uniform vec3 uAmb[6]; uniform float uLay; uniform highp sampler2D uLm; uniform vec4 uLc;
+void main(){ vec3 W=vR+uEye; if(W.y<.24)discard; int m=vMat; vec3 N=normalize(vN),t=lin(vC.rgb),e=vec3(0); if(m==40){ vec4 q=texture(uLeaf,vUV); if(q.a<.45)discard; t=lin(q.rgb); } else if(m==19||m==31){ vec3 q=texture(uTex,vec3(vUV,float(m)<uLay?float(m):19.)).rgb; if(m==19&&max(q.r,max(q.g,q.b))<.06)discard; t*=lin(q); e=t*.2*uWy.z; } else if(m<19)t*=lin(texture(uTex,vec3(vUV*.3,float(m))).rgb);
+  if(m==42)e=t*2.6*uWy.z; if(m==32||m==33){ float shop=m==33?1.:0.; vec3 T=normalize(cross(vec3(0,1,0),N)),o=W-T*vUV.x-vec3(0,vUV.y,0); vec2 id=floor(vec2(o.x+o.z*1.7,o.y*.9+o.z*.3)*1.3+.5)+floor((vUV+vec2(.9,.8))/vec2(3.4,3.1))*7.; float h=h21(id); e=shop>.5?vec3(.75,.58,.38)*uWy.z:h>1.-uWy.y?vec3(.75,.45,.19)*uWy.z:uAmb[2]*.1; t=vec3(0); }
+  float hy=max(W.y-3.5,0.)*.3; vec3 L=texture(uLm,(W.xz+N.xz*1.1-uLc.xy)/256.+.5).rgb*uWy.x/(1.+hy*hy); L/=1.+.42*lum(L); vec3 c=t*(mix(uAmb[3],uAmb[2],N.y*.5+.5)*vAO+uKey*max(dot(N,uSun),0.)*.6+L)+e; oC=vec4(mix(c,hazeC(vR),1.-exp(-length(vR)*uWx.z*.8)),1.); })";
+static const char*rdLmVS="layout(location=0) in vec4 aP;layout(location=1) in vec3 aC;uniform vec4 uC;out vec2 vU;out vec3 vC;void main(){vU=aP.zw;vC=aC;gl_Position=vec4((aP.xy-uC.xy)*uC.z,0.,1.);}";
+static const char*rdLmFS="in vec2 vU;in vec3 vC;out vec4 oC;void main(){float d=dot(vU,vU);if(d>1.)discard;float a=1.-d;oC=vec4(vC*(a*a/(1.+7.*d)),0.);}";
+static const char*rdFxVS="layout(location=0) in vec3 aP;layout(location=1) in vec2 aU;layout(location=2) in vec4 aC;uniform mat4 uVP;out vec2 vU;out vec4 vC;void main(){vU=aU;vC=aC;gl_Position=uVP*vec4(aP,1.);}";
+static const char*rdFxFS="in vec2 vU;in vec4 vC;out vec4 oC;void main(){float d=length(vU);float a=d<.0001?1.:max(1.-d,0.);a=a*a*(3.-2.*a);oC=vec4(vC.rgb,vC.a*a);}";
+static const char*rdTxVS="uniform vec4 uQ[2];uniform vec4 uF;out vec2 vU;void main(){vec2 p=vec2(gl_VertexID&1,gl_VertexID>>1);vU=p*uF.xy;gl_Position=vec4(uQ[0].xy+uQ[0].zw*(p.x-.5)+uQ[1].xy*(p.y-.5),0.,1.);}";
+static const char*rdTxFS="in vec2 vU;uniform sampler2D uT;uniform vec4 uF;out vec4 oC;void main(){oC=vec4(texture(uT,vU).rgb,uF.z);}";
+static const char*rdCasFS="in vec2 vU;uniform sampler2D uT;uniform vec4 uD;out vec4 oC;void main(){vec2 u=min(vU,uD.zw);vec3 c=texture(uT,u).rgb,a=texture(uT,u+vec2(uD.x,0.)).rgb,b=texture(uT,u-vec2(uD.x,0.)).rgb,d=texture(uT,min(u+vec2(0.,uD.y),uD.zw)).rgb,e=texture(uT,u-vec2(0.,uD.y)).rgb;float n=min(c.g,min(min(a.g,b.g),min(d.g,e.g))),x=max(c.g,max(max(a.g,b.g),max(d.g,e.g)));float w=-.17*sqrt(clamp(min(n,1.-x)/max(x,.01),0.,1.));oC=vec4(clamp((c+(a+b+d+e)*w)/(1.+4.*w),0.,1.),1.);}";
+static const char*rdSkyVS="out vec2 vP;void main(){vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);vP=p;gl_Position=vec4(p,1.,1.);}";
+static const char*rdSkyFS=R"(
+in vec2 vP; uniform mat4 uInv; out vec4 oC;
+void main(){ vec3 d=normalize((uInv*vec4(vP,0.,0.)).xyz+vec3(uInv[3])); vec3 c=skyColor(d); float sg=max(dot(d,uSun),0.); c+=uKey*vec3(1.,.86,.66)*(.035*pow(sg,24.)+.16*pow(sg,400.)); float k=clamp(uWx.z*650.,0.,1.); c=mix(c,hazeC(d),max(.75*exp(-max(d.y,0.)*mix(24.,5.,k)),k*k*.85)); oC=vec4(tone(c),1.); })";
+static const char*rdBlobVS="uniform mat4 uVP;uniform vec4 uC,uX;out vec2 vP;void main(){vec2 p=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;vP=p;vec2 f=vec2(-uX.y,uX.x);vec2 w=uC.xz+uX.xy*p.x*uX.z+f*p.y*uX.w;gl_Position=uVP*vec4(w.x,uC.y,w.y,1.);}";
+static const char*rdBlobFS="in vec2 vP;out vec4 oC;void main(){vec2 q=max(abs(vP)-.45,0.)/.55;float a=1.-smoothstep(0.,1.,length(q));oC=vec4(0.,0.,0.,a*.62);}";
+static const char*rdUiVS="layout(location=0) in vec2 aP;layout(location=1) in vec2 aU;layout(location=2) in vec4 aC;uniform vec2 uS;out vec2 vU;out vec4 vC;void main(){vU=aU;vC=aC;gl_Position=vec4(aP.x/uS.x*2.-1.,1.-aP.y/uS.y*2.,0.,1.);}";
+static const char*rdUiFS="in vec2 vU;in vec4 vC;out vec4 oC;void main(){float r=length(vU),w=max(fwidth(r),1e-5);oC=vec4(vC.rgb,vC.a*(1.-smoothstep(1.-w,1.,r)));}";
+static GLuint rdProgram(const char*d,const char*vs,const char*fa,const char*fb){ GLuint p=glCreateProgram(); for(int i=0;i<2;i++){ GLuint s=glCreateShader(i?GL_FRAGMENT_SHADER:GL_VERTEX_SHADER); const char*q[4]={RD_HDR,d,i?fa:vs,i?fb:""}; glShaderSource(s,4,q,nullptr);glCompileShader(s); GLint ok;glGetShaderiv(s,GL_COMPILE_STATUS,&ok); if(!ok){char b[2000]="";glGetShaderInfoLog(s,2000,nullptr,b);LOGI("shader %s%d: %s",d,i,b);} glAttachShader(p,s);glDeleteShader(s);}
+  glLinkProgram(p);GLint ok;glGetProgramiv(p,GL_LINK_STATUS,&ok);if(!ok){char b[2000]="";glGetProgramInfoLog(p,2000,nullptr,b);LOGI("link %s: %s",d,b);} return p; }
+static RdProg rdLoc(GLuint p){ auto L=[&](const char*n){char b[40];snprintf(b,40,"b_%s",n);int l=glGetUniformLocation(p,b);return l>=0?l:glGetUniformLocation(p,n);}; RdProg r{p,L("uVP"),L("uM"),L("uT"),L("uEye"),L("uSun"),L("uTime"),L("uSS"),L("uSD"),L("uSkP"),L("uRes"),L("uAmb"),L("uLay"),L("uHz"),L("uKey"),L("uWx"),L("uWy"),L("uLc"),-1,glGetUniformLocation(p,"uTime"),glGetUniformLocation(p,"uEye")}; glUseProgram(p); const char*s[14]={"uTex","uTexN","uShS","uShD","-","-","-","uLeaf","-","-","uNoise","uLm","uLt","uRf"}; for(int i=0;i<14;i++)if(L(s[i])>=0)glUniform1i(L(s[i]),i); return r; }
+#ifndef __ANDROID__
+static void rdEtc(const uint8_t*b,uint32_t*o,int st,int w,int h){ static const int T[8][2]={{2,8},{5,17},{9,29},{13,42},{18,60},{24,80},{33,106},{47,183}}; int c[2][3]; bool df=b[3]&2,fl=b[3]&1;
+  for(int i=0;i<3;i++){ if(df){int a=b[i]>>3,e=b[i]&7;if(e>3)e-=8;int q=(a+e)&31;c[0][i]=a<<3|a>>2;c[1][i]=q<<3|q>>2;}else{c[0][i]=(b[i]>>4)*17;c[1][i]=(b[i]&15)*17;} }
+  uint32_t ms=b[4]<<8|b[5],ls=b[6]<<8|b[7]; for(int x=0;x<4&&x<w;x++)for(int y=0;y<4&&y<h;y++){int k=x*4+y,s=fl?y>1:x>1,t=s?(b[3]>>2)&7:b[3]>>5,d=T[t][(ls>>k)&1];if((ms>>k)&1)d=-d;auto q=[&](int i){int z=c[s][i]+d;return z<0?0:z>255?255:z;};o[y*st+x]=rgba8(q(0),q(1),q(2),255);} }
+#endif
+static void rdLoadTex(int k){ std::vector<uint8_t> f; uint32_t h[6]={}; bool ok=plAsset(k?"texn.bin":"tex.bin",f)&&f.size()>24; if(ok){memcpy(h,f.data(),24);ok=h[0]==0x58545053&&(k==0||(float)h[1]==rdLay)&&h[1]>=20&&h[1]<=64&&h[2]&&h[2]<=4096&&h[3]&&h[3]<=4096&&h[4]&&h[4]<=13;}
+  size_t need=24; if(ok){for(uint32_t m=0;m<h[4];m++)need+=(size_t)((std::max(1u,h[2]>>m)+3)/4)*((std::max(1u,h[3]>>m)+3)/4)*8*h[1];ok=f.size()>=need;}
+  glGenTextures(1,&rdTex[k]);glActiveTexture(GL_TEXTURE0+k);glBindTexture(GL_TEXTURE_2D_ARRAY,rdTex[k]); int mips=1;
+  if(ok){ if(!k)rdLay=(float)h[1]; mips=h[4]; size_t o=24; for(int m=0;m<mips;m++){ int w=std::max(1u,h[2]>>m),q=std::max(1u,h[3]>>m),bw=(w+3)/4,bh=(q+3)/4; size_t n=(size_t)bw*bh*8*h[1];
+#ifdef __ANDROID__
+      glCompressedTexImage3D(GL_TEXTURE_2D_ARRAY,m,h[5],w,q,h[1],0,(GLsizei)n,f.data()+o); gStats.texBytes+=n;
+#elif defined(__EMSCRIPTEN__)
+      static const bool etc=EM_ASM_INT({return GLctx.getExtension('WEBGL_compressed_texture_etc')?1:0;})!=0;
+      if(etc)glCompressedTexImage3D(GL_TEXTURE_2D_ARRAY,m,h[5],w,q,h[1],0,(GLsizei)n,f.data()+o);
+      else { if(!m)glTexStorage3D(GL_TEXTURE_2D_ARRAY,mips,GL_RGBA8,w,q,h[1]); std::vector<uint32_t> d((size_t)w*q); for(int l=0;l<(int)h[1];l++){const uint8_t*b=f.data()+o+(size_t)l*bw*bh*8;for(int y=0;y<bh;y++)for(int x=0;x<bw;x++,b+=8)rdEtc(b,d.data()+(size_t)y*4*w+x*4,w,w-x*4,q-y*4);glTexSubImage3D(GL_TEXTURE_2D_ARRAY,m,0,0,l,w,q,1,GL_RGBA,GL_UNSIGNED_BYTE,d.data());} } gStats.texBytes+=n;
+#else
+      std::vector<uint32_t> d((size_t)w*q*h[1]); std::vector<std::thread> th; for(int l=0;l<(int)h[1];l++)th.emplace_back([&,l]{const uint8_t*b=f.data()+o+(size_t)l*bw*bh*8;uint32_t*p=d.data()+(size_t)l*w*q;for(int y=0;y<bh;y++)for(int x=0;x<bw;x++,b+=8)rdEtc(b,p+(size_t)y*4*w+x*4,w,w-x*4,q-y*4);}); for(auto&t:th)t.join();
+      glTexImage3D(GL_TEXTURE_2D_ARRAY,m,GL_RGBA8,w,q,h[1],0,GL_RGBA,GL_UNSIGNED_BYTE,d.data()); gStats.texBytes+=n;
+#endif
+      o+=n; } }
+  else { LOGI("%s missing or damaged, using plain colours",k?"texn.bin":"tex.bin"); static const uint32_t C[20]={rgb(92,92,94),rgb(118,112,106),rgb(150,146,140),rgb(152,150,146),rgb(140,128,110),rgb(84,104,48),rgb(214,204,186),rgb(190,176,154),rgb(140,72,54),rgb(186,152,102),rgb(196,176,140),rgb(168,160,148),rgb(150,76,50),rgb(74,72,72),rgb(158,156,150),rgb(130,132,136),rgb(98,158,138),rgb(92,76,60),rgb(140,100,64),rgb(170,60,50)}; uint32_t d[20*16]; for(int l=0;l<20;l++)for(int i=0;i<16;i++)d[l*16+i]=k?rgb(128,128,200):shade(C[l],.94f+.03f*((i*7+l)%5)); glTexImage3D(GL_TEXTURE_2D_ARRAY,0,GL_RGBA8,4,4,20,0,GL_RGBA,GL_UNSIGNED_BYTE,d); }
+  glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAX_LEVEL,mips-1);glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MIN_FILTER,mips>1?GL_LINEAR_MIPMAP_LINEAR:GL_LINEAR);glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_MAG_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_WRAP_S,GL_REPEAT);glTexParameteri(GL_TEXTURE_2D_ARRAY,GL_TEXTURE_WRAP_T,GL_REPEAT); if(!k)glTexParameterf(GL_TEXTURE_2D_ARRAY,0x84FE,4.f); while(glGetError()){} }
+static void rdLoadLeaf(){ std::vector<uint8_t> f; uint32_t h[4]={}; bool ok=plAsset("leaf.bin",f)&&f.size()>16; if(ok){memcpy(h,f.data(),16);ok=h[0]==0x4641454C&&h[1]&&h[1]<=4096&&h[2]&&h[2]<=4096&&h[3]&&h[3]<=13;size_t n=16;if(ok){for(uint32_t m=0;m<h[3];m++)n+=(size_t)std::max(1u,h[1]>>m)*std::max(1u,h[2]>>m)*4;ok=f.size()>=n;}}
+  glGenTextures(1,&rdLeafT);glActiveTexture(GL_TEXTURE7);glBindTexture(GL_TEXTURE_2D,rdLeafT);
+  if(ok){size_t o=16;for(int m=0;m<(int)h[3];m++){int w=std::max(1u,h[1]>>m),e=std::max(1u,h[2]>>m);glTexImage2D(GL_TEXTURE_2D,m,GL_RGBA8,w,e,0,GL_RGBA,GL_UNSIGNED_BYTE,f.data()+o);o+=(size_t)w*e*4;}gStats.texBytes+=o;glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAX_LEVEL,h[3]-1);}
+  else { const int N=512; std::vector<uint32_t> t(N*N,rgba8(70,84,34,0)); Rng g{77}; for(int c=0;c<4;c++)for(int k=0;k<260;k++){ float a=g.f()*2*PI,rr=sqrtf(g.f())*100,cx=(c&1)*256+128+cosf(a)*rr,cy=(c>>1)*256+128+sinf(a)*rr,b=g.f()*2*PI,L=g.r(9,17),B=L*.55f,sh=g.r(.55f,1.1f); for(int y=(int)(cy-L);y<=cy+L;y++)for(int x=(int)(cx-L);x<=cx+L;x++){float dx=x-cx,dy=y-cy,u=(dx*cosf(b)+dy*sinf(b))/L,v=(-dx*sinf(b)+dy*cosf(b))/B;if(x<0||y<0||x>=N||y>=N||fabsf(v)>(1-u*u)*(1-.3f*u))continue;t[y*N+x]=shade(c==2?rgb(168,140,48):rgb(92,110,44),sh*(fabsf(v)<.07f?1.2f:.92f+.1f*v));} } glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,N,N,0,GL_RGBA,GL_UNSIGNED_BYTE,t.data());glGenerateMipmap(GL_TEXTURE_2D);gStats.texBytes+=N*N*5; }
+  glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE); }
+// ---- lights, reflection, effects, photos ----
+struct RdLit{v3 p,c;float r;uint8_t k;}; struct RdLv{float x,z,u,v;v3 c;}; static std::vector<RdLit> rdLits,rdTr[2]; static std::vector<uint64_t> rdLh; static std::mutex rdLm; static std::vector<RdLv> rdLb; static std::vector<FxV> rdFxB[2]; static bool rdLd=true,rdRefl=false; static RdProg rdSkyR;
+static GLuint rdPCas,rdPLm,rdPFx,rdPTx,rdLt[2],rdLf[2],rdLvao,rdLvb,rdFvao,rdFvb,rdRt,rdRf,rdRd,rdBt,rdBf,rdPh[8],rdPf[8]; static int rdRw,rdRh; static v4 rdLc={0,0,0,0}; static float rdLk[4]; static uint32_t rdPend=0; struct RdOp{int a,slot;float x,y,w,h,g,al;}; static std::vector<RdOp> rdOps;
+float gRdBlur=0,gRdFade=0,gRdShake=0; v3 gRdTint={1,1,1};
+void rdLightStatic(v3 p,v3 c,float r,uint8_t k){ uint64_t h=(((uint64_t)(int64_t)lrintf(p.x*8))&0xfffff)|(((uint64_t)(int64_t)lrintf(p.z*8)&0xfffff)<<20)|(((uint64_t)(int64_t)lrintf(p.y*8)&0xfff)<<40)|1ull<<60; std::lock_guard<std::mutex> l(rdLm); if(rdLh.empty())rdLh.assign(1<<16,0); if(rdLits.size()>40000)return; uint32_t i=(uint32_t)((h*0x9E3779B97F4A7C15ull)>>48); while(rdLh[i]){if(rdLh[i]==h)return;i=(i+1)&65535;} rdLh[i]=h; rdLits.push_back({p,c,r,k}); rdLd=true; }
+void rdLightClear(){ std::lock_guard<std::mutex> l(rdLm); rdLits.clear();std::fill(rdLh.begin(),rdLh.end(),0);rdLd=true; }
+void rdLight(v3 p,v3 c,float r){ if(gPass==PS_MAIN&&!rdRefl&&rdTr[0].size()<400)rdTr[0].push_back({p,c,r,LK_ALWAYS}); }
+void rdFx(const FxV*v,int n,bool add){ if(gPass==PS_MAIN&&!rdRefl&&rdFxB[add].size()+n<150000)rdFxB[add].insert(rdFxB[add].end(),v,v+n); }
+static void rdTexT(GLuint&t,GLuint&f,int unit,GLenum in,int w,int h,GLenum ty){ glGenTextures(1,&t);glActiveTexture(GL_TEXTURE0+unit);glBindTexture(GL_TEXTURE_2D,t);glTexImage2D(GL_TEXTURE_2D,0,in,w,h,0,GL_RGBA,ty,nullptr);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+  glGenFramebuffers(1,&f);glBindFramebuffer(GL_FRAMEBUFFER,f);glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,t,0);glClearColor(0,0,0,0);glClear(GL_COLOR_BUFFER_BIT);gStats.texBytes+=(size_t)w*h*(ty==GL_HALF_FLOAT?8:4); }
+static void rdInit3(){ rdTexT(rdLt[0],rdLf[0],11,GL_RGBA16F,512,512,GL_HALF_FLOAT);rdTexT(rdLt[1],rdLf[1],12,GL_RGBA16F,256,256,GL_HALF_FLOAT); rdRh=std::min(gH,1080)/3;rdRw=rdRh*gW/gH; rdTexT(rdRt,rdRf,13,GL_RGBA16F,rdRw,rdRh,GL_HALF_FLOAT); glGenRenderbuffers(1,&rdRd);glBindRenderbuffer(GL_RENDERBUFFER,rdRd);glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT16,rdRw,rdRh);glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,rdRd); rdTexT(rdBt,rdBf,14,GL_RGBA8,192,96,GL_UNSIGNED_BYTE);
+  rdPLm=rdProgram("",rdLmVS,"",rdLmFS);rdPFx=rdProgram("",rdFxVS,"",rdFxFS);rdPTx=rdProgram("",rdTxVS,"",rdTxFS);rdPCas=rdProgram("",rdTxVS,"",rdCasFS);glUseProgram(rdPCas);glUniform1i(glGetUniformLocation(rdPCas,"uT"),14);glUseProgram(rdPTx);glUniform1i(glGetUniformLocation(rdPTx,"uT"),14);
+  glGenVertexArrays(1,&rdLvao);glGenBuffers(1,&rdLvb);glBindVertexArray(rdLvao);glBindBuffer(GL_ARRAY_BUFFER,rdLvb);for(int i=0;i<2;i++)glEnableVertexAttribArray(i);glVertexAttribPointer(0,4,GL_FLOAT,0,28,(void*)0);glVertexAttribPointer(1,3,GL_FLOAT,0,28,(void*)16);
+  glGenVertexArrays(1,&rdFvao);glGenBuffers(1,&rdFvb);glBindVertexArray(rdFvao);glBindBuffer(GL_ARRAY_BUFFER,rdFvb);for(int i=0;i<3;i++)glEnableVertexAttribArray(i);glVertexAttribPointer(0,3,GL_FLOAT,0,24,(void*)0);glVertexAttribPointer(1,2,GL_FLOAT,0,24,(void*)12);glVertexAttribPointer(2,4,GL_UNSIGNED_BYTE,1,24,(void*)20);glBindVertexArray(0);
+  for(int i=0;i<2;i++)rdTr[i].reserve(400);rdLb.reserve(6*2000);rdFxB[0].reserve(20000);rdFxB[1].reserve(20000);rdOps.reserve(32); }
+static float rdDark(){ return std::max(gWorld.night,gWorld.lamps); }
+static float rdKind(int k){ return k==LK_LAMP?gWorld.lamps:k==LK_SHOP?rdDark():k==LK_XMAS?gWorld.xmas*(.15f+.85f*rdDark()):1.f; }
+static void rdSplat(int m,const std::vector<RdLit>&L,v2 c,float size){ rdLb.clear(); for(auto&l:L){ float k=m?1.f:rdKind(l.k); if(k<.02f||fabsf(l.p.x-c.x)>size*.5f+l.r||fabsf(l.p.z-c.y)>size*.5f+l.r)continue; if(rdLb.size()>6*4000)break; for(int i=0;i<6;i++){static const float U[6]={-1,1,1,-1,1,-1},V[6]={-1,-1,1,-1,1,1};rdLb.push_back({l.p.x+U[i]*l.r,l.p.z+V[i]*l.r,U[i],V[i],l.c*k});} }
+  int n=m?256:512; glBindFramebuffer(GL_FRAMEBUFFER,rdLf[m]);glViewport(0,0,n,n);glClearColor(0,0,0,0);glClear(GL_COLOR_BUFFER_BIT); if(rdLb.empty())return; glDisable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);glEnable(GL_BLEND);glBlendFunc(GL_ONE,GL_ONE);glUseProgram(rdPLm);static GLint u=glGetUniformLocation(rdPLm,"uC");glUniform4f(u,c.x,c.y,2/size,0);glBindVertexArray(rdLvao);glBindBuffer(GL_ARRAY_BUFFER,rdLvb);glBufferData(GL_ARRAY_BUFFER,rdLb.size()*28,rdLb.data(),GL_STREAM_DRAW);glDrawArrays(GL_TRIANGLES,0,(GLsizei)rdLb.size());gStats.draws++; glDisable(GL_BLEND);glEnable(GL_DEPTH_TEST); }
+static void rdLights(v3 c){ v2 a={floorf(c.x*2)/2,floorf(c.z*2)/2}; float k[4];for(int i=0;i<4;i++)k[i]=rdKind(i); bool d=rdLd||len(a-v2{rdLc.x,rdLc.y})>12; for(int i=0;i<4;i++)d|=fabsf(k[i]-rdLk[i])>.03f; static double lt=0; double t=plNow(); if(d&&(gShotMode||t-lt>.12)){lt=t;memcpy(rdLk,k,sizeof k);rdLc.x=a.x;rdLc.y=a.y;std::lock_guard<std::mutex> l(rdLm);rdLd=false;rdSplat(0,rdLits,a,256);}
+  static bool had=true; std::swap(rdTr[0],rdTr[1]);rdTr[0].clear(); v2 b={floorf(c.x*2.6667f)/2.6667f,floorf(c.z*2.6667f)/2.6667f}; rdLc.z=b.x;rdLc.w=b.y; if(had||!rdTr[1].empty())rdSplat(1,rdTr[1],b,96); had=!rdTr[1].empty(); }
+static void rdHalos(v3 r,v3 u){ float fog=clampf(gWorld.fog*1.2f+gWorld.rain*.5f+gWorld.snow*.4f,0,1.4f); std::lock_guard<std::mutex> l(rdLm); int n=0; for(auto&q:rdLits){ v3 d=q.p-gCam.eye; float D=dot(d,d); if(D>190*190||n>420)continue; float k=rdKind(q.k)*rdDark(); if(k<.05f||!rdVisible(q.p,2))continue; n++; float D1=sqrtf(D),mx=std::max(q.c.x,std::max(q.c.y,q.c.z))+.001f,fade=smoothstep(190,120,D1); v3 e=q.c/mx; v3 p=q.p-d*(.35f/std::max(D1,.5f));
+    for(int j=0;j<2;j++){ float s=(j?.32f:1.25f+2.6f*fog)*clampf(q.r/12,.25f,1.3f)*(1+D1*.004f),a=(j?.55f:.10f+.08f*fog)*fade*std::min(k,1.f); if(q.k==LK_SHOP)a*=.45f; uint32_t c=rgba8((int)(255*std::min(1.f,e.x+j*.3f)),(int)(255*std::min(1.f,e.y+j*.3f)),(int)(255*std::min(1.f,e.z+j*.25f)),(int)(255*std::min(1.f,a))); static const float U[6]={-1,1,1,-1,1,-1},V[6]={-1,-1,1,-1,1,1}; for(int i=0;i<6;i++)rdFxB[1].push_back({p+r*(U[i]*s)+u*(V[i]*s),U[i],V[i],c}); } } }
+static void rdFxFlush(const m4&vp){ glUseProgram(rdPFx);static GLint u=glGetUniformLocation(rdPFx,"uVP");glUniformMatrix4fv(u,1,0,vp.m);glBindVertexArray(rdFvao);glEnable(GL_BLEND);glDepthMask(GL_FALSE);glDisable(GL_CULL_FACE); for(int a=0;a<2;a++){auto&b=rdFxB[a];if(b.empty())continue;glBlendFuncSeparate(GL_SRC_ALPHA,a?GL_ONE:GL_ONE_MINUS_SRC_ALPHA,GL_ZERO,GL_ONE);glBindBuffer(GL_ARRAY_BUFFER,rdFvb);glBufferData(GL_ARRAY_BUFFER,b.size()*24,b.data(),GL_STREAM_DRAW);glDrawArrays(GL_TRIANGLES,0,(GLsizei)b.size());gStats.draws++;gStats.tris+=(int)b.size()/3;b.clear();} glDepthMask(GL_TRUE);glDisable(GL_BLEND); }
+static void rdTexQuad(GLuint t,float x,float y,float w,float h,float g,float al,bool flip){ float c=cosf(g),s=sinf(g),X=2.f/gW,Y=2.f/gH; glUseProgram(rdPTx);static GLint q=glGetUniformLocation(rdPTx,"uQ"),f=glGetUniformLocation(rdPTx,"uF"); float Q[8]={(x+w*.5f)*X-1,1-(y+h*.5f)*Y,w*c*X,-w*s*Y,h*s*X,h*c*Y,0,0};(void)flip; glUniform4fv(q,2,Q);glUniform4f(f,1,1,al,0);glActiveTexture(GL_TEXTURE14);glBindTexture(GL_TEXTURE_2D,t);glActiveTexture(GL_TEXTURE5);glBindVertexArray(rdEmptyVao);glDrawArrays(GL_TRIANGLE_STRIP,0,4);gStats.draws++; }
+static bool rdPhMake(int i){ if(i<0||i>7)return false; if(!rdPh[i])rdTexT(rdPh[i],rdPf[i],14,GL_RGBA8,512,384,GL_UNSIGNED_BYTE); return true; }
+void rdPhotoTake(int i){ if(i>=0&&i<8)rdPend|=1u<<i; }
+void rdPhotoQuad(int i,float x,float y,float w,float h,float g,float al){ if(i>=0&&i<8&&rdPh[i])rdOps.push_back({(int)rdUiBuf.size(),i,x,y,w,h,g,al}); }
+bool rdPhotoRead(int i,std::vector<uint8_t>&o){ if(i<0||i>7||!rdPh[i])return false; o.resize(512*384*4);glBindFramebuffer(GL_READ_FRAMEBUFFER,rdPf[i]);glPixelStorei(GL_PACK_ALIGNMENT,1);glReadPixels(0,0,512,384,GL_RGBA,GL_UNSIGNED_BYTE,o.data());glBindFramebuffer(GL_READ_FRAMEBUFFER,rdTarget);return true; }
+void rdPhotoLoad(int i,const std::vector<uint8_t>&d){ if(d.size()<512*384*4||!rdPhMake(i))return; glActiveTexture(GL_TEXTURE14);glBindTexture(GL_TEXTURE_2D,rdPh[i]);glTexSubImage2D(GL_TEXTURE_2D,0,0,0,512,384,GL_RGBA,GL_UNSIGNED_BYTE,d.data());glBindFramebuffer(GL_FRAMEBUFFER,rdTarget); }
+static bool rdExt(const char*e){ GLint n=0;glGetIntegerv(GL_NUM_EXTENSIONS,&n);for(int i=0;i<n;i++){const char*s=(const char*)glGetStringi(GL_EXTENSIONS,i);if(s&&!strcmp(s,e))return true;}return false; }
+static void rdWarm(); bool rdInit(){
+  LOGI("GL %s | %s",(const char*)glGetString(GL_RENDERER),(const char*)glGetString(GL_VERSION)); rdM.clear();rdM.push_back({});rdM.reserve(4096);rdUiBuf.reserve(120000);
+#ifdef __ANDROID__
+  if(rdExt("GL_EXT_multisampled_render_to_texture")){rdFT2DMS=(PFNGLFRAMEBUFFERTEXTURE2DMULTISAMPLEEXTPROC)eglGetProcAddress("glFramebufferTexture2DMultisampleEXT");rdRBMS=(PFNGLRENDERBUFFERSTORAGEMULTISAMPLEEXTPROC)eglGetProcAddress("glRenderbufferStorageMultisampleEXT");rdMS=rdFT2DMS&&rdRBMS;}
+  if(rdExt("GL_EXT_disjoint_timer_query")){rdGetQ=(PFNGLGETQUERYOBJECTUI64VEXTPROC)eglGetProcAddress("glGetQueryObjectui64vEXT");rdHasQ=rdGetQ!=nullptr;}
+#else
+  rdMS=true;
+#endif
+  LOGI("msaa %d gputimer %d",rdMS,rdHasQ); if(rdHasQ)glGenQueries(4,rdQ);
+  const char*D[2]={"","#define INST\n"},*S[2]={"#define SHADOW\n","#define SHADOW\n#define INST\n"}; bool ok=true; static std::string pre=std::string(skyGLSL)+"\n"; for(const char*n:{"uSun","uTime","uSkP","uRes","uNoise","uHz","uKey","uWx","uWy","uEye","uAmb","uLay","uLc","lin","lum","h21","vn","vn4","hazeC","skyL","tone","refl","room","shelf","lamps"})pre+=std::string("#define ")+n+" b_"+n+"\n"; pre+=rdSkyFn; const char*F=pre.c_str(); for(int i=0;i<10;i++){char d[64];snprintf(d,64,"%s#define CLS %d\n",D[i&1],i>>1);rdPM[i]=rdLoc(rdProgram(d,rdVS,F,i>7?rdRfFS:i>5?rdLeafFS:rdFS));GLint l;glGetProgramiv(rdPM[i].p,GL_LINK_STATUS,&l);ok&=l!=0;} for(int i=0;i<2;i++){rdPS[i]=rdLoc(rdProgram(S[i],rdVS,"",rdFSh));}
+  rdPSky=rdProgram("",rdSkyVS,F,rdSkyFS);rdSkyL[0]=glGetUniformLocation(rdPSky,"uInv");rdSkyL[1]=glGetUniformLocation(rdPSky,"uSun");rdSkyL[2]=glGetUniformLocation(rdPSky,"uTime"); rdPUI=rdProgram("",rdUiVS,"",rdUiFS);rdUiL=glGetUniformLocation(rdPUI,"uS");
+  rdLoadTex(0);rdLoadTex(1);rdLoadLeaf();rdInit3(); glUseProgram(rdPSky);rdSkyR=rdLoc(rdPSky); { Rng g{5};std::vector<uint8_t> t(128*128*4);for(auto&b:t)b=(uint8_t)(g.f()*255.99f);GLuint n;glGenTextures(1,&n);glActiveTexture(GL_TEXTURE10);glBindTexture(GL_TEXTURE_2D,n);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,128,128,0,GL_RGBA,GL_UNSIGNED_BYTE,t.data());glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR); }rdPBlob=rdProgram("",rdBlobVS,"",rdBlobFS);rdBlobL[0]=glGetUniformLocation(rdPBlob,"uVP");rdBlobL[1]=glGetUniformLocation(rdPBlob,"uC");rdBlobL[2]=glGetUniformLocation(rdPBlob,"uX");
+  for(int i=0;i<2;i++){ int n=i?1024:2048; glGenTextures(1,&rdSh[i]);glActiveTexture(GL_TEXTURE2+i);glBindTexture(GL_TEXTURE_2D,rdSh[i]);glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT16,n,n,0,GL_DEPTH_COMPONENT,GL_UNSIGNED_SHORT,nullptr);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_COMPARE_MODE,GL_COMPARE_REF_TO_TEXTURE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_COMPARE_FUNC,GL_LEQUAL);
+    glGenFramebuffers(1,&rdShF[i]);glBindFramebuffer(GL_FRAMEBUFFER,rdShF[i]);glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,rdSh[i],0);GLenum no=GL_NONE;glDrawBuffers(1,&no);glReadBuffer(GL_NONE);gStats.texBytes+=(size_t)n*n*2; }
+  glGenVertexArrays(1,&rdEmptyVao); glGenBuffers(1,&rdInstVb);glBindBuffer(GL_ARRAY_BUFFER,rdInstVb);
+#ifdef __ANDROID__
+  { const char*ex=(const char*)glGetString(GL_EXTENSIONS); auto bs=(void(*)(GLenum,GLsizeiptr,const void*,GLbitfield))eglGetProcAddress("glBufferStorageEXT"); if(ex&&strstr(ex,"GL_EXT_buffer_storage")&&bs){ bs(GL_ARRAY_BUFFER,RD_INST_CAP,nullptr,0xC2); rdInstPtr=(uint8_t*)glMapBufferRange(GL_ARRAY_BUFFER,0,RD_INST_CAP,0xC2); LOGI("persistent instance buffer %d",rdInstPtr!=nullptr); if(!rdInstPtr){glDeleteBuffers(1,&rdInstVb);glGenBuffers(1,&rdInstVb);glBindBuffer(GL_ARRAY_BUFFER,rdInstVb);} } }   // 0xC2 = write | persistent | coherent
+#endif
+  if(!rdInstPtr)glBufferData(GL_ARRAY_BUFFER,RD_INST_CAP,nullptr,GL_STREAM_DRAW);
+#ifdef __EMSCRIPTEN__
+  rdInstPtr=(uint8_t*)malloc(RD_INST_CAP);   // WebGL cannot map buffers: fill here, upload per draw
+#endif
+  glGenVertexArrays(1,&rdUiVao);glGenBuffers(1,&rdUiVb);glBindVertexArray(rdUiVao);glBindBuffer(GL_ARRAY_BUFFER,rdUiVb);for(int i=0;i<3;i++)glEnableVertexAttribArray(i);glVertexAttribPointer(0,2,GL_FLOAT,0,20,(void*)0);glVertexAttribPointer(1,2,GL_FLOAT,0,20,(void*)8);glVertexAttribPointer(2,4,GL_UNSIGNED_BYTE,1,20,(void*)16);glBindVertexArray(0);
+  rdWarm(); return ok; }
+GpuMesh rdUpload(const Mesh&m){ if(m.v.empty()||m.i.empty())return 0; RdMesh g{}; g.used=true; static std::vector<uint32_t> ix; { auto C=[&](size_t t){int q=m.v[m.i[t]].a.mat;return q==M_LEAF?3:q==M_SIGNS||q==M_PRODUCTS?2:q==M_WINDOW||q==M_SHOPGLASS?1:0;}; size_t N=m.i.size()/3*3; int o[5]={}; for(size_t t=0;t<N;t+=3)o[C(t)+1]+=3; for(int k=0;k<4;k++)o[k+1]+=o[k]; memcpy(g.cn,o,sizeof o); ix.resize(m.i.size()); for(size_t t=0;t<N;t+=3){int&k=o[C(t)];ix[k]=m.i[t];ix[k+1]=m.i[t+1];ix[k+2]=m.i[t+2];k+=3;} }g.n=(int)(m.i.size()/3*3); v3 lo{1e9f,1e9f,1e9f},hi=-lo; for(auto&q:m.v){float x=q.a.x/64.f,y=q.a.y/64.f,z=q.a.z/64.f;lo={std::min(lo.x,x),std::min(lo.y,y),std::min(lo.z,z)};hi={std::max(hi.x,x),std::max(hi.y,y),std::max(hi.z,z)};} g.lo=lo;g.hi=hi;g.c=(lo+hi)*.5f;g.r=len(hi-lo)*.5f+.1f;
+  glGenBuffers(1,&g.vb);glGenBuffers(1,&g.ib);glGenVertexArrays(1,&g.vao);glGenVertexArrays(1,&g.ivao); g.bytes=m.v.size()*sizeof(VtxC)+m.i.size()*4;
+  for(int k=0;k<2;k++){ glBindVertexArray(k?g.ivao:g.vao);glBindBuffer(GL_ARRAY_BUFFER,g.vb);glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,g.ib); if(!k){glBufferData(GL_ARRAY_BUFFER,m.v.size()*sizeof(VtxC),m.v.data(),GL_STATIC_DRAW);glBufferData(GL_ELEMENT_ARRAY_BUFFER,m.i.size()*4,ix.data(),GL_STATIC_DRAW);}
+    for(int i=0;i<5;i++)glEnableVertexAttribArray(i); glVertexAttribPointer(0,3,GL_SHORT,0,20,(void*)0);glVertexAttribPointer(1,2,GL_UNSIGNED_BYTE,0,20,(void*)6);glVertexAttribPointer(2,4,GL_BYTE,0,20,(void*)8);glVertexAttribPointer(3,2,GL_UNSIGNED_SHORT,0,20,(void*)12);glVertexAttribPointer(4,4,GL_UNSIGNED_BYTE,1,20,(void*)16);
+    if(k)for(int i=5;i<10;i++){glEnableVertexAttribArray(i);glVertexAttribDivisor(i,1);} } glBindVertexArray(0);
+  gStats.meshBytes+=g.bytes; if(len(v2{m.org.x-rdShC.x,m.org.z-rdShC.z})<330)rdDirty=true;
+  int id; if(!rdFreeList.empty()){id=rdFreeList.back();rdFreeList.pop_back();rdM[id]=g;}else{id=(int)rdM.size();rdM.push_back(g);} return id; }
+void rdFree(GpuMesh h){ if(h<=0||h>=(int)rdM.size()||!rdM[h].used)return; RdMesh&g=rdM[h]; glDeleteBuffers(1,&g.vb);glDeleteBuffers(1,&g.ib);glDeleteVertexArrays(1,&g.vao);glDeleteVertexArrays(1,&g.ivao);gStats.meshBytes-=g.bytes;g=RdMesh{};rdFreeList.push_back(h); }
+static void rdPlanes(const m4&v,v4*p){ for(int i=0;i<6;i++){float s=i&1?-1.f:1.f;int r=i/2;v4 q={v.m[3]+s*v.m[r],v.m[7]+s*v.m[4+r],v.m[11]+s*v.m[8+r],v.m[15]+s*v.m[12+r]};float l=1/len(v3{q.x,q.y,q.z});p[i]={q.x*l,q.y*l,q.z*l,q.w*l};} }
+static bool rdSph(const v4*p,v3 c,float r){ for(int i=0;i<6;i++)if(p[i].x*c.x+p[i].y*c.y+p[i].z*c.z+p[i].w<-r)return false;return true; }
+static bool rdBox(const v4*p,v3 lo,v3 hi){ for(int i=0;i<6;i++)if(p[i].x*(p[i].x>0?hi.x:lo.x)+p[i].y*(p[i].y>0?hi.y:lo.y)+p[i].z*(p[i].z>0?hi.z:lo.z)+p[i].w<0)return false;return true; }
+bool rdVisible(v3 c,float r){ return rdSph(rdMainPl,c,r); }
+static RdProg&rdUse(int inst,int c=0){ if(rdRefl)c=4; int k=gPass==PS_MAIN?c*2+inst:inst; RdProg&p=gPass==PS_MAIN?rdPM[k]:rdPS[k]; if(rdUsing!=k){rdUsing=k;glUseProgram(p.p);} return p; }
+static RdMesh*rdGet(GpuMesh h){ return h>0&&h<(int)rdM.size()&&rdM[h].used?&rdM[h]:nullptr; }
+static void rdCull(bool on){ static int c=-1; int w=on&&gPass==PS_MAIN; if(c!=w){c=w;if(w)glEnable(GL_CULL_FACE);else glDisable(GL_CULL_FACE);} }
+static void rdA2C(bool on){ static int c=0; if(c!=on){c=on;if(on)glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);else glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);} }
+static void rdCount(int tris){gStats.draws++;gStats.tris+=tris;}
+static void rdRanges(RdMesh*g,const m4&m,uint32_t c,bool cull){ bool mp=gPass==PS_MAIN&&!rdRefl; for(int k=0;k<(mp?4:1);k++){ int a=mp?g->cn[k]:0,b=mp?g->cn[k+1]:g->n; if(b<=a)continue; RdProg&p=rdUse(0,k); rdCull(cull&&k<3); if(mp)rdA2C(k==3); glUniformMatrix4fv(p.m,1,0,m.m); if(p.t>=0)glUniform4f(p.t,(c&255)/255.f,(c>>8&255)/255.f,(c>>16&255)/255.f,(c>>24)/255.f); glDrawElements(GL_TRIANGLES,b-a,GL_UNSIGNED_INT,(void*)(intptr_t)(a*4));rdCount((b-a)/3); } }
+void rdDraw(GpuMesh h,v3 o){ RdMesh*g=rdGet(h); if(!g||(rdRefl&&len(v2{g->c.x+o.x-gCam.eye.x,g->c.z+o.z-gCam.eye.z})>g->r+90)||gPass==PS_SHADOW_DYN||!rdBox(rdPl,g->lo+o,g->hi+o))return; m4 m=translate(o); glBindVertexArray(g->vao); rdRanges(g,m,~0u,true); }
+static float rdScale(const m4&m){ return sqrtf(std::max(m.m[0]*m.m[0]+m.m[1]*m.m[1]+m.m[2]*m.m[2],std::max(m.m[4]*m.m[4]+m.m[5]*m.m[5]+m.m[6]*m.m[6],m.m[8]*m.m[8]+m.m[9]*m.m[9]+m.m[10]*m.m[10]))); }
+void rdDrawAt(GpuMesh h,const m4&m,uint32_t c){ RdMesh*g=rdGet(h); if(!g||gPass==PS_SHADOW_STATIC||!rdSph(rdPl,mulP(m,g->c),g->r*rdScale(m)))return;
+  if(gPass==PS_SHADOW_DYN&&rdBn<48&&!gMap.b.empty()&&m.m[5]>.7f){ v3 e=(g->hi-g->lo)*.5f; float lx=len(v3{m.m[0],m.m[1],m.m[2]}),lz=len(v3{m.m[8],m.m[9],m.m[10]}); float hx=e.x*lx,hz=e.z*lz; v3 q=mulP(m,{g->c.x,g->lo.y,g->c.z}); if(std::max(hx,hz)>.18f&&std::min(hx,hz)>.09f&&rdVisible(q,3)){ float y=mapGround(q.x,q.z,q.y+.2f); if(q.y-y<.55f&&q.y-y>-.5f)rdBl[rdBn++]={{q.x,y+.025f,q.z},norm(v2{m.m[0],m.m[2]}),hx*1.22f+.10f,hz*1.1f+.10f}; } } glBindVertexArray(g->vao); rdRanges(g,m,c,false); }
+void rdInst(GpuMesh h,const m4*m,const uint32_t*tint,int n){ RdMesh*g=rdGet(h); if(!g||n<=0||gPass==PS_SHADOW_DYN)return;
+  while(n>0){ int k=std::min(n,4096),out=0; if(rdInstOff+k*68>RD_INST_CAP)rdInstOff=0; glBindBuffer(GL_ARRAY_BUFFER,rdInstVb); uint8_t*d=rdInstPtr?rdInstPtr+rdInstOff:(uint8_t*)glMapBufferRange(GL_ARRAY_BUFFER,rdInstOff,k*68,GL_MAP_WRITE_BIT|GL_MAP_INVALIDATE_RANGE_BIT|GL_MAP_UNSYNCHRONIZED_BIT); if(!d)return;
+    for(int i=0;i<k;i++)if((!rdRefl||len(v2{m[i].m[12]-gCam.eye.x,m[i].m[14]-gCam.eye.z})<90)&&rdSph(rdPl,mulP(m[i],g->c),g->r*rdScale(m[i]))){memcpy(d+out*68,m[i].m,64);uint32_t t=tint?tint[i]:0xffffffffu;memcpy(d+out*68+64,&t,4);out++;} if(!rdInstPtr)glUnmapBuffer(GL_ARRAY_BUFFER);
+    if(out){ rdCull(false);glBindVertexArray(g->ivao);glBindBuffer(GL_ARRAY_BUFFER,rdInstVb);
+#ifdef __EMSCRIPTEN__
+      glBufferSubData(GL_ARRAY_BUFFER,rdInstOff,out*68,d);
+#endif
+      for(int i=0;i<4;i++)glVertexAttribPointer(5+i,4,GL_FLOAT,0,68,(void*)(intptr_t)(rdInstOff+i*16));glVertexAttribPointer(9,4,GL_UNSIGNED_BYTE,1,68,(void*)(intptr_t)(rdInstOff+64)); { bool mp=gPass==PS_MAIN&&!rdRefl; for(int q=0;q<(mp?4:1);q++){ int a=mp?g->cn[q]:0,b=mp?g->cn[q+1]:g->n; if(b<=a)continue; rdUse(1,q); if(mp)rdA2C(q==3); glDrawElementsInstanced(GL_TRIANGLES,b-a,GL_UNSIGNED_INT,(void*)(intptr_t)(a*4),out);rdCount((b-a)/3*out); } }rdInstOff+=out*68; }
+    m+=k;if(tint)tint+=k;n-=k; } }
+void rdUI(const UiV*v,int n){ rdUiBuf.insert(rdUiBuf.end(),v,v+n); }
+static m4 rdSunM(v3 c,float half,int res){ v3 r=norm(cross(v3{0,1,0},gSunDir)),u=cross(gSunDir,r); float tx=2*half/res,x=floorf(dot(c,r)/tx)*tx,y=floorf(dot(c,u)/tx)*tx,z=dot(c,gSunDir); v3 q=r*x+u*y+gSunDir*z; return ortho(-half,half,-half,half,0,half*2+400)*lookAt(q+gSunDir*(half+200),q,{0,1,0}); }
+static void rdShadow(int k,const m4&vp,void(*dw)()){ gPass=k?PS_SHADOW_DYN:PS_SHADOW_STATIC; int n=k?1024:2048; glBindFramebuffer(GL_FRAMEBUFFER,rdShF[k]);glViewport(0,0,n,n);glDepthMask(GL_TRUE);glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glClear(GL_DEPTH_BUFFER_BIT);glEnable(GL_POLYGON_OFFSET_FILL);glPolygonOffset(2.f,4.f);
+  rdCur=vp;rdPlanes(vp,rdPl);rdUsing=-1;for(auto&p:rdPS){glUseProgram(p.p);glUniformMatrix4fv(p.vp,1,0,vp.m);glUniform1f(p.time,gTime);} dw(); glDisable(GL_POLYGON_OFFSET_FILL); }
+static void rdMakeFbo(){ int h=std::min(gH,1080),w=((int)((int64_t)h*gW/gH)+7)&~7; if(w==rdFW&&h==rdFH&&rdSrcW==gW&&rdSrcH==gH)return; rdFW=w;rdFH=h;rdSrcW=gW;rdSrcH=gH; if(rdFb){glDeleteFramebuffers(1,&rdFb);glDeleteFramebuffers(1,&rdFbR);glDeleteTextures(1,&rdCol);glDeleteRenderbuffers(1,&rdDep);}
+  glGenTextures(1,&rdCol);glActiveTexture(GL_TEXTURE4);glBindTexture(GL_TEXTURE_2D,rdCol);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,w,h,0,GL_RGBA,GL_UNSIGNED_BYTE,nullptr);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+  glGenRenderbuffers(1,&rdDep);glGenFramebuffers(1,&rdFb);glGenFramebuffers(1,&rdFbR); glBindFramebuffer(GL_FRAMEBUFFER,rdFbR);glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,rdCol,0); glBindFramebuffer(GL_FRAMEBUFFER,rdFb);glBindRenderbuffer(GL_RENDERBUFFER,rdDep);
+#ifdef __ANDROID__
+  if(rdMS){rdFT2DMS(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,rdCol,0,4);rdRBMS(GL_RENDERBUFFER,4,GL_DEPTH_COMPONENT24,w,h);}
+  else {glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,rdCol,0);glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT24,w,h);}
+#else
+  static GLuint cb; if(!cb)glGenRenderbuffers(1,&cb); glBindRenderbuffer(GL_RENDERBUFFER,cb);glRenderbufferStorageMultisample(GL_RENDERBUFFER,4,GL_RGBA8,w,h);glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_RENDERBUFFER,cb);glBindRenderbuffer(GL_RENDERBUFFER,rdDep);glRenderbufferStorageMultisample(GL_RENDERBUFFER,4,GL_DEPTH_COMPONENT24,w,h);
+#endif
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,rdDep); GLenum s=glCheckFramebufferStatus(GL_FRAMEBUFFER); if(s!=GL_FRAMEBUFFER_COMPLETE){LOGI("fbo %x",s);if(rdMS){rdMS=false;rdSrcW=0;
+#ifdef __ANDROID__
+    rdMakeFbo();
+#endif
+  }} }
+static bool rdHot=false; static void rdAdapt(){ if(gShotMode){rdH=(float)rdFH;return;} static double last=0,therm=0; static int over=0,under=0; double t=plNow(); float ft=last?(float)((t-last)*1000):0;last=t;
+#ifdef __ANDROID__
+  static AThermalManager*tm=AThermal_acquireManager(); if(tm&&t-therm>12){therm=t;float q=AThermal_getThermalHeadroom(tm,10);rdHot=q>=.98f; rdCap=q>=1.f?640:q>.92f?800:q>.85f?960:1080;}
+#endif
+  float cap=std::min((float)rdFH,gGfxMode==2?std::min(rdCap,800.f):rdCap); float ms=rdHasQ?gStats.gpuMs:ft,bud=rdHasQ?plTargetMs*.84f:plTargetMs*1.2f;
+  if(ms>bud){over++;under=0;}else if(ms<(rdHasQ?bud*.72f:bud*.88f)){under++;over=0;}else over=under=0; if(over>14){rdH*=.94f;over=0;} if(under>70){rdH*=1.04f;under=0;} rdH=clampf(rdH,std::min(rdHot||gFun.fast?540.f:680.f,cap),cap); }
+void rdFrame(void(*drawWorld)(),void(*drawUI)()){
+  Camera cam0=gCam; if(gRdShake>.001f){float a=gRdShake*.12f;v3 d{sinf(gTime*47)*a,sinf(gTime*59+1)*a,sinf(gTime*53+2)*a};gCam.eye+=d;gCam.at+=d*.3f;}
+  { v3 k=gSky.keyDir; if(k.y<.10f)k.y=.10f; k=norm(k); if(len(k-gSunDir)>.0087f)gSunDir=k; }
+  float E=std::max(gSky.exposure,.05f),gl=1/std::max(1.f,powf(E,.92f)),dark=rdDark(),li=gWorld.lightning; rdSkP[3]=lerp(1.62f,1.75f,dark)*E;rdSkP[2]=gWorld.lamps;rdSkP[1]=dark; for(int i=0;i<6;i++){v3 q0=gSky.amb[i];float ql=q0.x*.21f+q0.y*.72f+q0.z*.07f;v3 q=lerp(q0,v3{ql,ql,ql},.38f*(1-dark))*lerp(lerp(1.75f,1.15f,smoothstep(.15f,.55f,gSky.keyDir.y)),1.f,dark)+v3{.55f,.65f,.9f}*(li*1.2f*gl);memcpy(rdAmb+i*3,&q,12);} v3 hz0=gSky.haze+gSky.keyCol*(.05f+0*li),hz1=gSky.haze;memcpy(rdHz,&hz0,12);memcpy(rdHz+3,&hz1,12);
+  bool reflOn=gWorld.wet>.25f&&gWorld.rain>.06f&&gGfxMode!=2; float wetN=gWorld.wet*clampf(gWorld.rain*5,0,1); float wx[4]={wetN,gWorld.snowCover,gSky.hazeDensity,clampf(gWorld.rain*1.5f,0,1)},wy[4]={1.0f*gl,lerp(.04f,.10f+.62f*gWorld.homes,dark),gl,reflOn?1.f:0.f};
+  rdMakeFbo(); rdAdapt(); gStats.draws=gStats.tris=0; int rh=((int)rdH)&~1,rw=std::min(rdFW,(int)((int64_t)rh*rdFW/rdFH)&~1); gStats.rh=rh;
+  m4 view=lookAt(gCam.eye,gCam.at,{0,1,0}),proj=perspective(gCam.fov,(float)gW/gH,.15f,3500.f); rdVP=proj*view; rdPlanes(rdVP,rdMainPl);
+#ifdef __ANDROID__
+  bool q=false; if(rdHasQ){ GLuint id=rdQ[rdQn&3],av=1; if(rdQn>=4){glGetQueryObjectuiv(id,GL_QUERY_RESULT_AVAILABLE,&av);if(av){GLuint64 ns=0;rdGetQ(id,GL_QUERY_RESULT,&ns);GLint dj=0;glGetIntegerv(GL_GPU_DISJOINT_EXT,&dj);if(!dj&&ns<200000000ull)gStats.gpuMs=lerp(gStats.gpuMs,ns*1e-6f,.15f);}} if(av){glBeginQuery(GL_TIME_ELAPSED_EXT,id);q=true;} }
+#endif
+  for(int i=0;i<2;i++){glActiveTexture(GL_TEXTURE0+i);glBindTexture(GL_TEXTURE_2D_ARRAY,rdTex[i]);glActiveTexture(GL_TEXTURE2+i);glBindTexture(GL_TEXTURE_2D,0);} glActiveTexture(GL_TEXTURE5); glDisable(GL_BLEND);glDisable(GL_SCISSOR_TEST);glClearDepthf(1.f);
+  v3 f=norm(gCam.at-gCam.eye),c=gCam.at; float al=len(gCam.at-gCam.eye); if(al>60)c=gCam.eye+f*60.f; static v3 sun={0,0,0}; double t=plNow(); static float fovC=0;(void)fovC; v3 sc=c+f*50.f; sc.y=0;
+  if(len(sc-rdShC)>24||len(sun-gSunDir)>.0035f||(rdDirty&&(t-rdShT>.5||gShotMode))){ rdShC=sc;sun=gSunDir;rdDirty=false;rdShT=t;rdSV=rdSunM(sc,160,2048);rdShadow(0,rdSV,drawWorld); }
+  rdBn=0; { static int alt=0; if(!(rdHot||gFun.fast)||(++alt&1)||gShotMode){rdDV=rdSunM(c,40,1024);rdShadow(1,rdDV,drawWorld);} }   // hot phone: moving shadows at half rate
+  rdLights(gPl.mode==MD_VEHICLE||gShotMode?c:gCam.at);
+  auto U=[&](RdProg&p,const m4&vp,float w,float h){glUseProgram(p.p);glUniformMatrix4fv(p.vp,1,0,vp.m);glUniform3f(p.eye,gCam.eye.x,gCam.eye.y,gCam.eye.z);glUniform3f(p.sun,gSunDir.x,gSunDir.y,gSunDir.z);glUniform1f(p.time,gTime);glUniform1f(p.time2,gTime);glUniform3f(p.eye2,gCam.eye.x,gCam.eye.y,gCam.eye.z);glUniform4fv(p.skp,1,rdSkP);glUniform2f(p.res,w,h);glUniform3fv(p.amb,6,rdAmb);glUniform1f(p.lay,rdLay);glUniform3fv(p.hz,2,rdHz);glUniform3f(p.key,gSky.keyCol.x,gSky.keyCol.y,gSky.keyCol.z);glUniform4fv(p.wx,1,wx);glUniform4fv(p.wy,1,wy);glUniform4fv(p.lc,1,&rdLc.x);skyBind(p.p,8);glActiveTexture(GL_TEXTURE5);};
+  gPass=PS_MAIN; if(reflOn){ rdRefl=true; glActiveTexture(GL_TEXTURE13);glBindTexture(GL_TEXTURE_2D,0); m4 rv=rdVP*scaleM({1,-1,1}); rdPlanes(rv,rdPl);rdUsing=-1; for(int i=8;i<10;i++)U(rdPM[i],rv,(float)rdRw,(float)rdRh); glBindFramebuffer(GL_FRAMEBUFFER,rdRf);glViewport(0,0,rdRw,rdRh);glClearColor(0,0,0,0);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);glFrontFace(GL_CW);drawWorld();glFrontFace(GL_CCW);rdRefl=false; } glActiveTexture(GL_TEXTURE13);glBindTexture(GL_TEXTURE_2D,rdRt);
+  glBindFramebuffer(GL_FRAMEBUFFER,rdFb);glViewport(0,0,rw,rh);glEnable(GL_SCISSOR_TEST);glScissor(0,0,rw,rh);glClearColor(.7f,.6f,.5f,1);glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT); for(int i=0;i<2;i++){glActiveTexture(GL_TEXTURE2+i);glBindTexture(GL_TEXTURE_2D,rdSh[i]);} glActiveTexture(GL_TEXTURE5);
+  m4 bias={{.5f,0,0,0,0,.5f,0,0,0,0,.5f,0,.5f,.5f,.5f,1}},ss=bias*rdSV,sd=bias*rdDV; rdPlanes(rdVP,rdPl);rdUsing=-1;
+  for(int i=0;i<8;i++){RdProg&p=rdPM[i];U(p,rdVP,(float)rw,(float)rh);glUniformMatrix4fv(p.ss,1,0,ss.m);glUniformMatrix4fv(p.sd,1,0,sd.m);}
+  drawWorld(); rdA2C(false);
+  if(rdBn){ rdCull(false);glUseProgram(rdPBlob);glUniformMatrix4fv(rdBlobL[0],1,0,rdVP.m);glBindVertexArray(rdEmptyVao);glEnable(GL_BLEND);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);glDepthMask(GL_FALSE); for(int i=0;i<rdBn;i++){auto&b=rdBl[i];glUniform4f(rdBlobL[1],b.c.x,b.c.y,b.c.z,0);glUniform4f(rdBlobL[2],b.x.x,b.x.y,b.hx,b.hz);glDrawArrays(GL_TRIANGLE_STRIP,0,4);rdCount(2);} glDepthMask(GL_TRUE);glDisable(GL_BLEND); }
+  { v3 s=norm(cross(f,{0,1,0})),u=cross(s,f); float ty=tanf(gCam.fov*.5f),tx=ty*gW/gH; m4 inv={{s.x*tx,s.y*tx,s.z*tx,0,u.x*ty,u.y*ty,u.z*ty,0,0,0,0,0,f.x,f.y,f.z,1}}; rdCull(false);glDepthMask(GL_FALSE);glDepthFunc(GL_LEQUAL);glUseProgram(rdPSky);U(rdSkyR,rdVP,(float)rw,(float)rh);glUniformMatrix4fv(rdSkyL[0],1,0,inv.m);glBindVertexArray(rdEmptyVao);glDrawArrays(GL_TRIANGLES,0,3);glDepthMask(GL_TRUE);rdCount(1); rdHalos(s,u);rdFxFlush(rdVP); }
+  glDisable(GL_SCISSOR_TEST);
+#ifdef __ANDROID__
+  GLenum da=GL_DEPTH_ATTACHMENT;glInvalidateFramebuffer(GL_FRAMEBUFFER,1,&da); glBindFramebuffer(GL_READ_FRAMEBUFFER,rdFbR);
+#else
+  glBindFramebuffer(GL_READ_FRAMEBUFFER,rdFb);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,rdFbR);glBlitFramebuffer(0,0,rw,rh,0,0,rw,rh,GL_COLOR_BUFFER_BIT,GL_NEAREST);glBindFramebuffer(GL_READ_FRAMEBUFFER,rdFbR);
+#endif
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER,rdTarget);glViewport(0,0,gW,gH);glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT); static bool cas=true; if(gStats.gpuMs>7.f)cas=false; else if(gStats.gpuMs<4.5f&&!gFun.fast)cas=true; if(gShotMode)cas=true;
+#ifdef __EMSCRIPTEN__
+  cas=false;
+#endif
+  // sharpen only when the GPU has room
+  if(!cas)glBlitFramebuffer(0,0,rw,rh,0,0,gW,gH,GL_COLOR_BUFFER_BIT,GL_LINEAR); else{ glBindFramebuffer(GL_FRAMEBUFFER,rdTarget);glDisable(GL_DEPTH_TEST);glUseProgram(rdPCas);{static GLint q=glGetUniformLocation(rdPCas,"uQ"),f=glGetUniformLocation(rdPCas,"uF"),d=glGetUniformLocation(rdPCas,"uD");float Q[8]={0,0,2,0,0,2,0,0};glUniform4fv(q,2,Q);glUniform4f(f,(float)rw/rdFW,(float)rh/rdFH,1,0);glUniform4f(d,1.f/rdFW,1.f/rdFH,(rw-.5f)/rdFW,(rh-.5f)/rdFH);}glActiveTexture(GL_TEXTURE14);glBindTexture(GL_TEXTURE_2D,rdCol);glActiveTexture(GL_TEXTURE5);glBindVertexArray(rdEmptyVao);glDrawArrays(GL_TRIANGLE_STRIP,0,4);glEnable(GL_DEPTH_TEST);glBindFramebuffer(GL_READ_FRAMEBUFFER,rdFbR); } 
+  if(rdPend){ int cw=std::min(rw,rh*4/3); for(int i=0;i<8;i++)if(rdPend>>i&1){rdPhMake(i);glBindFramebuffer(GL_READ_FRAMEBUFFER,rdFbR);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,rdPf[i]);glBlitFramebuffer((rw-cw)/2,0,(rw+cw)/2,rh,0,0,512,384,GL_COLOR_BUFFER_BIT,GL_LINEAR);} rdPend=0; }
+  if(gRdBlur>.01f){ glBindFramebuffer(GL_READ_FRAMEBUFFER,rdFbR);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,rdBf);glBlitFramebuffer(0,0,rw,rh,0,0,192,96,GL_COLOR_BUFFER_BIT,GL_LINEAR); }
+  glBindFramebuffer(GL_FRAMEBUFFER,rdTarget); glDisable(GL_DEPTH_TEST);glEnable(GL_BLEND);glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ZERO,GL_ONE); if(gRdBlur>.01f)rdTexQuad(rdBt,0,0,(float)gW,(float)gH,0,clampf(gRdBlur,0,1),false); glEnable(GL_DEPTH_TEST);glDisable(GL_BLEND); gCam=cam0;
+  rdUiBuf.clear();rdOps.clear(); { v3 T=gRdTint; auto full=[&](uint32_t c){UiV q[6]={{0,0,0,0,c},{(float)gW,0,0,0,c},{(float)gW,(float)gH,0,0,c},{0,0,0,0,c},{(float)gW,(float)gH,0,0,c},{0,(float)gH,0,0,c}};rdUI(q,6);}; if(fabsf(T.x-1)+fabsf(T.y-1)+fabsf(T.z-1)>.01f){full(rgb((int)(clampf(T.x,0,1)*255),(int)(clampf(T.y,0,1)*255),(int)(clampf(T.z,0,1)*255)));rdOps.push_back({6,-1,0,0,0,0,0,0});} if(gRdFade>.004f)full(rgba8(255,246,230,(int)(clampf(gRdFade,0,1)*255))); }
+  if(drawUI)drawUI(); if(!rdUiBuf.empty()){ glDisable(GL_DEPTH_TEST);glEnable(GL_BLEND);glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA);glUseProgram(rdPUI);glUniform2f(rdUiL,(float)gW,(float)gH);glBindVertexArray(rdUiVao);glBindBuffer(GL_ARRAY_BUFFER,rdUiVb);glBufferData(GL_ARRAY_BUFFER,rdUiBuf.size()*sizeof(UiV),rdUiBuf.data(),GL_STREAM_DRAW);{ int a=0; for(size_t i=0;i<=rdOps.size();i++){ int e=i<rdOps.size()?rdOps[i].a:(int)rdUiBuf.size(); if(i<rdOps.size()&&rdOps[i].slot<0)glBlendFunc(GL_DST_COLOR,GL_ZERO); if(e>a){glDrawArrays(GL_TRIANGLES,a,e-a);rdCount((e-a)/3);} glBlendFuncSeparate(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA,GL_ONE,GL_ONE_MINUS_SRC_ALPHA); a=e; if(i<rdOps.size()&&rdOps[i].slot>=0){auto&o=rdOps[i];rdTexQuad(rdPh[o.slot],o.x,o.y,o.w,o.h,o.g,o.al,false);glUseProgram(rdPUI);glBindVertexArray(rdUiVao);} } }glDisable(GL_BLEND);glEnable(GL_DEPTH_TEST); }
+  glBindVertexArray(0);
+#ifdef __ANDROID__
+  if(q){glEndQuery(GL_TIME_ELAPSED_EXT);rdQn++;}
+#endif
+}
+static GpuMesh rdWarmM;   // draw every program once, so that the first real frame does not stall on shader compilation
+static void rdWarmDraw(){ m4 m=translate(gCam.at); uint32_t t=~0u; rdDraw(rdWarmM,gCam.at);rdDrawAt(rdWarmM,m);rdInst(rdWarmM,&m,&t,1); }
+static void rdWarm(){ Mesh m; m.box({0,0,0},{1,1,1},0,M_LEAF,~0u); m.box({0,3,0},{1,1,1},0,M_WINDOW,~0u); m.box({0,6,0},{1,1,1},0,M_SIGNS,~0u); m.box({3,0,0},{1,1,1},0,M_PLASTER,~0u); rdWarmM=rdUpload(m); rdFrame(rdWarmDraw,nullptr); rdFree(rdWarmM); rdDirty=true; rdShC={1e9f,0,0}; while(GLenum e=glGetError())LOGI("warm-up gl error %x",e); }

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Späti Surfin</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="description" content="Skate, cycle and ride through a living Berlin, from Späti to Späti. Plays in the browser on phones and computers.">
+<meta name="theme-color" content="#17113F"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#0d0a1f;color:#fff6e4;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;font:16px/1.45 ui-rounded,"SF Pro Rounded",system-ui,sans-serif}
+#canvas{position:fixed;left:0;top:0;display:block;transform-origin:0 0;outline:0;background:#0d0a1f}
+#start{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:max(20px,env(safe-area-inset-top)) 24px;text-align:center;background:radial-gradient(120% 90% at 50% 100%,#e8663f 0,#7a2c5e 38%,#17113f 78%);transition:opacity .7s}
+#start img{width:min(26vmin,132px);border-radius:50%;box-shadow:0 14px 44px #0008}
+h1{margin:0;font-size:clamp(30px,8vmin,56px);letter-spacing:-.02em}p{margin:0;max-width:34em;opacity:.86}
+button{font:inherit;font-size:20px;font-weight:700;border:0;border-radius:99px;padding:15px 40px;background:#fff6e4;color:#17113f;box-shadow:0 8px 26px #0006;min-height:56px}button:active{transform:scale(.95)}button[disabled]{opacity:.65}
+a{color:#ffd9a0}small{opacity:.72;max-width:44em}#probe{position:fixed;visibility:hidden;padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);padding-top:env(safe-area-inset-top)}
+</style></head><body>
+<canvas id="canvas" tabindex="0"></canvas><div id="probe"></div>
+<div id="start"><img src="icon.png" alt=""><h1>Späti Surfin</h1>
+<p>Skate, cycle and drift through Berlin, from Späti to Späti. Left thumb moves, right thumb looks. Tap things to use them.</p>
+<button id="go" disabled>Loading…</button>
+<small id="note">About 20 MB, once. Best on a recent phone, held sideways. <a href="SpaetiSurfin.apk" download>Android app (sharper, faster)</a><br>Map data © OpenStreetMap contributors (ODbL). Textures: Poly Haven, ambientCG (CC0).</small></div>
+<script>
+'use strict';
+const cv=document.getElementById('canvas'),go=document.getElementById('go'),start=document.getElementById('start'),probe=document.getElementById('probe');
+let ready=false,started=false,rot=false,W=0,H=0,dpr=1,ac=null;
+window.gameSize=function(){
+  W=window.innerWidth;H=window.innerHeight;rot=H>W;const w=rot?H:W,h=rot?W:H;
+  dpr=Math.min(window.devicePixelRatio||1,Math.max(1,1080/h));
+  cv.style.width=w+'px';cv.style.height=h+'px';cv.style.transform=rot?`translate(${W}px,0) rotate(90deg)`:'none';
+  const pw=Math.round(w*dpr),ph=Math.round(h*dpr);if(cv.width!==pw||cv.height!==ph){cv.width=pw;cv.height=ph;}
+  const c=getComputedStyle(probe),l=parseFloat(rot?c.paddingTop:c.paddingLeft)||0,r=parseFloat(rot?c.paddingBottom:c.paddingRight)||0;
+  if(Module._webSize)Module._webSize(pw,ph,dpr,l*dpr,r*dpr);
+};
+window.gameReady=function(){ready=true;go.disabled=false;go.textContent='Play';};
+window.gameFail=function(m){go.textContent='Not supported';document.getElementById('note').textContent=m;};
+var Module={canvas:cv,noExitRuntime:true,print:t=>console.log(t),printErr:t=>console.warn(t),
+  preRun:[function(){FS.mkdir('/save');FS.mount(IDBFS,{},'/save');addRunDependency('save');FS.syncfs(true,()=>removeRunDependency('save'));}],
+  setStatus:t=>{const m=/\((\d+)\/(\d+)\)/.exec(t||'');if(m&&!ready)go.textContent='Loading '+Math.round(100*m[1]/m[2])+' %';else if(!ready)go.textContent='Building Berlin…';}};
+const pos=(x,y)=>rot?[y*dpr,(W-x)*dpr]:[x*dpr,y*dpr];
+function send(type,id,x,y){if(!ready||!started)return;const p=pos(x,y);Module._webTouch(type,id,p[0],p[1]);}
+const opt={passive:false};
+for(const[n,k]of[['touchstart',0],['touchmove',1],['touchend',2],['touchcancel',2]])cv.addEventListener(n,e=>{e.preventDefault();for(const t of e.changedTouches)send(k,t.identifier&0xffffff,t.clientX,t.clientY);wake();},opt);
+let md=false;cv.addEventListener('mousedown',e=>{md=true;send(0,7777,e.clientX,e.clientY);wake();});addEventListener('mousemove',e=>{if(md)send(1,7777,e.clientX,e.clientY);});addEventListener('mouseup',e=>{if(md)send(2,7777,e.clientX,e.clientY);md=false;});
+// computer keys: WASD or arrows move, space pops, E uses, Esc pauses
+const K={};let stick=false;const at=(fx,fy)=>[cv.width*fx,cv.height*fy];const raw=(t,id,x,y)=>{if(ready&&started)Module._webTouch(t,id,x,y);};
+function keys(){const x=(K.KeyD||K.ArrowRight?1:0)-(K.KeyA||K.ArrowLeft?1:0),y=(K.KeyS||K.ArrowDown?1:0)-(K.KeyW||K.ArrowUp?1:0),[cx,cy]=at(.16,.62),r=90*dpr;if(x||y){if(!stick){stick=true;raw(0,8001,cx,cy);}raw(1,8001,cx+x*r,cy+y*r);}else if(stick){stick=false;raw(2,8001,cx,cy);}}
+function tap(id,fx,fy,dy,ms){const[x,y]=at(fx,fy);raw(0,id,x,y);setTimeout(()=>raw(1,id,x,y+dy*dpr),ms/2);setTimeout(()=>raw(2,id,x,y+dy*dpr),ms);}
+addEventListener('keydown',e=>{if(e.repeat)return;K[e.code]=1;if(e.code==='Space'){e.preventDefault();tap(8002,.72,.5,-90,70);}if(e.code==='KeyE'){tap(8003,.7,.35,0,40);setTimeout(()=>tap(8004,.7,.35,0,40),130);}if(e.code==='Escape'&&ready)Module._webBack();keys();});
+addEventListener('keyup',e=>{K[e.code]=0;keys();});
+function audio(){if(ac)return;const A=window.AudioContext||window.webkitAudioContext;if(!A)return;try{ac=new A({sampleRate:48000,latencyHint:'playback'});}catch(e){ac=new A();}
+  const sp=ac.createScriptProcessor(2048,0,2);sp.onaudioprocess=e=>{const o=e.outputBuffer,n=o.length,p=Module._webAudio(n)>>2,h=Module.HEAPF32,l=o.getChannelData(0),r=o.getChannelData(1);for(let i=0;i<n;i++){l[i]=h[p+2*i];r[i]=h[p+2*i+1];}};sp.connect(ac.destination);window._sp=sp;}
+function wake(){if(ac&&ac.state!=='running')ac.resume();}
+go.onclick=async()=>{if(!ready)return;started=true;audio();wake();start.style.opacity=0;setTimeout(()=>start.remove(),700);cv.focus();
+  try{const d=document.documentElement;if(matchMedia('(pointer:coarse)').matches&&d.requestFullscreen){await d.requestFullscreen({navigationUI:'hide'});if(screen.orientation&&screen.orientation.lock)await screen.orientation.lock('landscape');}}catch(e){}gameSize();};
+for(const n of['resize','orientationchange','fullscreenchange'])addEventListener(n,()=>{gameSize();setTimeout(gameSize,250);});
+document.addEventListener('visibilitychange',()=>{if(ready)Module._webVisible(document.hidden?0:1);if(ac)document.hidden?ac.suspend():ac.resume();});
+cv.addEventListener('webglcontextlost',e=>{e.preventDefault();location.reload();});document.addEventListener('contextmenu',e=>e.preventDefault());document.addEventListener('gesturestart',e=>e.preventDefault());gameSize();
+</script><script async src="game.js"></script></body></html>
