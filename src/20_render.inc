@@ -359,7 +359,8 @@ static bool rdHot=false; static void rdAdapt(){ if(gShotMode){rdH=(float)rdFH;re
 void rdFrame(void(*drawWorld)(),void(*drawUI)()){
   Camera cam0=gCam; if(gRdShake>.001f){float a=gRdShake*.12f;v3 d{sinf(gTime*47)*a,sinf(gTime*59+1)*a,sinf(gTime*53+2)*a};gCam.eye+=d;gCam.at+=d*.3f;}
   { v3 k=gSky.keyDir; if(k.y<.10f)k.y=.10f; k=norm(k); if(len(k-gSunDir)>.0087f)gSunDir=k; }
-  float E=std::max(gSky.exposure,.05f),gl=1/std::max(1.f,powf(E,.92f)),dark=rdDark(),li=gWorld.lightning; rdSkP[3]=lerp(1.62f,1.75f,dark)*E;rdSkP[2]=gWorld.lamps;rdSkP[1]=dark; for(int i=0;i<6;i++){v3 q0=gSky.amb[i];float ql=q0.x*.21f+q0.y*.72f+q0.z*.07f;v3 q=lerp(q0,v3{ql,ql,ql},.38f*(1-dark))*lerp(lerp(1.75f,1.15f,smoothstep(.15f,.55f,gSky.keyDir.y)),1.f,dark)+v3{.55f,.65f,.9f}*(li*1.2f*gl);memcpy(rdAmb+i*3,&q,12);} v3 hz0=gSky.haze+gSky.keyCol*(.05f+0*li),hz1=gSky.haze;memcpy(rdHz,&hz0,12);memcpy(rdHz+3,&hz1,12);
+  static float keyY=-9; { static double kt=0; float d=clampf((float)(gTime-kt),0.f,.1f); kt=gTime; if(keyY<-1||(gShotMode&&!gFun.lapse))keyY=gSky.keyDir.y; else keyY+=(gSky.keyDir.y-keyY)*(1-expf(-d*1.3f)); }   // the light changes from sun to sky without a step
+  float E=std::max(gSky.exposure,.05f),gl=1/std::max(1.f,powf(E,.92f)),dark=rdDark(),li=gWorld.lightning; rdSkP[3]=lerp(1.62f,1.75f,dark)*E;rdSkP[2]=gWorld.lamps;rdSkP[1]=dark; for(int i=0;i<6;i++){v3 q0=gSky.amb[i];float ql=q0.x*.21f+q0.y*.72f+q0.z*.07f;v3 q=lerp(q0,v3{ql,ql,ql},.38f*(1-dark))*lerp(lerp(1.75f,1.15f,smoothstep(.15f,.55f,keyY)),1.f,dark)+v3{.55f,.65f,.9f}*(li*1.2f*gl);memcpy(rdAmb+i*3,&q,12);} v3 hz0=gSky.haze+gSky.keyCol*(.05f+0*li),hz1=gSky.haze;memcpy(rdHz,&hz0,12);memcpy(rdHz+3,&hz1,12);
   bool reflOn=gWorld.wet>.25f&&gWorld.rain>.06f&&gGfxMode!=2; { static double nt=0; static bool near=false; static int bad=0;
 #ifdef __ANDROID__
     static bool ok=false;

@@ -48,7 +48,7 @@ static void wdCompute(double utc,World&W){
   WdWx w=wdWxAt(utc,W.wx);W.cloud=w.cloud;W.rain=w.rain;W.snow=w.snow;W.fog=w.fog;W.wind=w.wind;W.tempC=w.temp;W.windDir={sinf(w.dir+PI),-cosf(w.dir+PI)};
   float q=W.doy;W.leaf=smoothstep(103,128,q)*(1-smoothstep(292,328,q));W.autumn=smoothstep(262,300,q)*(q<340);
   // photocells: dark clouds switch the lamps on a little earlier; a short flicker while they warm up
-  float x=W.sunEl+W.cloud*-2.2f-W.fog*1.5f,on=smoothstep(-.6f,-2.4f,x);if(on>.02f&&on<.75f)on*=.55f+.45f*(wdH((int64_t)(loc*9),21)>.42f?1:0);W.lamps=on;
+  float x=W.sunEl+W.cloud*-2.2f-W.fog*1.5f,on=smoothstep(-.6f,-2.4f,x);if(on>.02f&&on<.75f&&W.timeScale<20)on*=.55f+.45f*(wdH((int64_t)(loc*9),21)>.42f?1:0);W.lamps=on;
   static const uint8_t tw[24]={14,8,5,5,9,22,48,82,92,74,62,62,66,68,74,86,96,98,84,62,46,38,31,22},te[24]={30,24,17,12,9,9,12,18,28,42,56,64,68,66,64,64,64,62,58,50,44,40,38,34},
     pw[24]={14,8,5,3,3,9,28,58,72,56,54,62,76,74,68,76,86,95,92,78,60,46,34,22},pe[24]={44,38,30,22,15,10,9,12,22,40,60,76,84,88,90,90,86,80,74,68,62,58,56,50},
     ho[24]={30,16,8,5,4,8,26,44,38,24,18,16,17,17,18,24,38,58,74,84,88,84,70,50},of[24]={5,4,4,4,5,9,22,48,76,86,88,86,80,86,88,86,78,62,42,27,18,12,8,6},ni[24]={82,74,58,40,24,12,4,2,1,1,2,4,7,8,8,9,13,22,36,52,66,78,86,88};

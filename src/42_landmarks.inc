@@ -10,6 +10,7 @@ static const uint32_t lmWhite=rgb(255,255,255),lmSand=rgb(235,220,195),lmDark=rg
 
 static LmF lmSub(const LmF&F,float x,float y,float z,float turn){ LmF g=F; g.o=F.at(x,y,z); g.yaw=F.yaw+turn; g.r=yawRight(g.yaw); g.f=yawFwd(g.yaw); return g; }
 static void lmBox(const LmF&F,float x,float y0,float z,float hx,float h,float hz,uint8_t mat,uint32_t c){ F.m->box(F.at(x,y0+h*.5f,z),{hx,h*.5f,hz},F.yaw,mat,c); }
+static bool lmOnRoad(v2 p){ std::vector<int> b,r,a,n; mapNear(p,14,b,r,a,n); for(int i:r){ const Road&w=gMap.r[i]; if(w.kind>RD_SERVICE||w.tunnel)continue; for(int k=0;k+1<w.n;k++){ v2 e=w.p[k+1]-w.p[k]; float t=saturate(dot(p-w.p[k],e)/std::max(1e-4f,dot(e,e))); if(len(w.p[k]+e*t-p)<w.width*.5f+1.4f)return true; } } return false; }   // site fences leave the carriageway open
 static void lmSolid(const LmF&F,float x,float z,float hx,float hz,float y0,float y1){ if(F.lod)return; v3 p=F.at(x,0,z); mapSolid({p.x,p.z},{hx,hz},F.yaw,F.o.y+y0,F.o.y+y1,0); }
 // floodlight at the foot of a facade: LK_SHOP = on when it is dark
 static void lmFlood(const LmF&F,float x,float y,float z,float k,float r,uint8_t kind=LK_SHOP,v3 c={1,.70,.40}){ rdLightStatic(F.at(x,y,z),c*k,r,kind); }
@@ -96,11 +97,13 @@ static void lmCrane(const LmF&F,float x,float z,float h,float turn,float jib,uin
   int q=(int)(jib/3); for(int i=0;i<q;i++){float a=i*jib/q,b=(i+1)*jib/q,mid=(a+b)*.5f;for(int s=-1;s<=1;s+=2){m.tube(G.at(s*.6f,h+1.1f,a),G.at(0,h+2.5f,mid),.05f,3,M_FLAT,c);m.tube(G.at(0,h+2.5f,mid),G.at(s*.6f,h+1.1f,b),.05f,3,M_FLAT,c);}}
   m.tube(G.at(0,h+9,0),G.at(0,h+2.5f,jib*.7f),.06f,3,M_FLAT,lmDark);m.tube(G.at(0,h+9,0),G.at(0,h+1.4f,-11),.06f,3,M_FLAT,lmDark); lmBox(G,0,h-1.2f,-10.5f,1,2.4f,1.4f,M_CONCRETE,lmWhite);
   m.tube(G.at(0,h+1,jib*.6f),G.at(0,h*.45f,jib*.6f),.04f,3,M_FLAT,lmDark); lmBox(G,0,h*.45f-1,jib*.6f,.3f,1,.3f,M_FLAT,rgb(200,40,30)); }
-static void lmHoardLine(const LmF&F,float x0,float z0,float x1,float z1,const char*txt=nullptr){
+static void lmHoardRun(const LmF&F,float x0,float z0,float x1,float z1,const char*txt=nullptr){
   v3 a=F.at(x0,0,z0),b=F.at(x1,0,z1),d=b-a; float L=len(d); if(L<1)return; d=d/L; v3 n=cross(d,v3{0,1,0}),u{0,2.2f,0}; int k=F.lod?1:std::max(1,(int)(L/2.2f)); v2 u0,u1; signUV(57,u0,u1);
   F.m->quad(a,b,b+u,a+u,M_FLAT,rgb(225,228,230),{0,0},{L,2}); F.m->quad(b-n*.1f,a-n*.1f,a+u-n*.1f,b+u-n*.1f,M_FLAT,rgb(200,200,200),{0,0},{L,2});
   if(!F.lod){ for(int i=0;i<k;i+=2){v3 p=a+d*(L*i/k)+n*.03f,q=a+d*(L*std::min(i+1,k)/k)+n*.03f;F.m->quad(p,q,q+u,p+u,M_SIGNS,lmWhite,u0,u1);}
     v3 c=(a+b)*.5f; mapSolid({c.x,c.z},{L*.5f,.12f},yawOf(n),0,2.2f,0); mapRail(a+u,b+u); if(txt)textMesh(*F.m,c+n*.08f+v3{0,1.4f,0},n,.7f,rgb(30,60,120),txt,M_FLAT,L*.8f); } }
+static void lmHoardLine(const LmF&F,float x0,float z0,float x1,float z1,const char*txt=nullptr){ int k=std::max(1,(int)(len(v2{x1-x0,z1-z0})/2.2f)),st=-1; auto on=[&](int i){ float t=(i+.5f)/k; v3 p=F.at(lerp(x0,x1,t),0,lerp(z0,z1,t)); return lmOnRoad({p.x,p.z}); };
+  for(int i=0;i<=k;i++){ bool o=i==k||on(i); if(!o&&st<0)st=i; if(o&&st>=0){ float a=(float)st/k,b=(float)i/k; lmHoardRun(F,lerp(x0,x1,a),lerp(z0,z1,a),lerp(x0,x1,b),lerp(z0,z1,b),i-st>4?txt:nullptr); st=-1; } } }
 static void lmHoarding(const LmF&F,float x,float z,float hx,float hz,const char*txt=nullptr){ lmHoardLine(F,x+hx,z+hz,x-hx,z+hz,txt);lmHoardLine(F,x-hx,z+hz,x-hx,z-hz);lmHoardLine(F,x-hx,z-hz,x+hx,z-hz,txt);lmHoardLine(F,x+hx,z-hz,x+hx,z+hz); }
 static void lmScaffold(const LmF&F,float x0,float x1,float z,float h){   // in front of a wall at depth z
   if(F.lod){ v3 a=F.at(x1,0,z+1),b=F.at(x0,0,z+1); F.m->quad(a,b,b+v3{0,h,0},a+v3{0,h,0},M_FLAT,rgb(205,210,205),{0,0},{1,1}); return; }
