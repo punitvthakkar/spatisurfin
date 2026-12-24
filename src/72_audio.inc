@@ -227,6 +227,22 @@ void auStop(){ if(auS){AAudioStream_requestStop(auS);AAudioStream_close(auS);auS
 #elif defined(__EMSCRIPTEN__)
 void auInit(){ auOn=true; } void auStop(){}
 extern "C" EMSCRIPTEN_KEEPALIVE float*webAudio(int n){ static float b[8192*2]; n=std::min(n,8192); if(gState==GS_PAUSE&&!gSound)memset(b,0,sizeof b); else auRender(b,n); return b; }
+#elif defined(SPATI_MACAPP)
+#import <AudioToolbox/AudioToolbox.h>
+#import <CoreAudio/CoreAudio.h>
+static AudioUnit auUnit=nullptr;
+static OSStatus auRenderCb(void*inRef, AudioUnitRenderActionFlags*ioFlags, const AudioTimeStamp*inTimeStamp, UInt32 inBusNumber, UInt32 inNumberFrames, AudioBufferList*ioData){
+  if(ioData->mNumberBuffers>=1 && ioData->mBuffers[0].mData) auRender((float*)ioData->mBuffers[0].mData, inNumberFrames);
+  return noErr; }
+void auInit(){ if(auUnit)return; AudioComponentDescription desc={}; desc.componentType=kAudioUnitType_Output; desc.componentSubType=kAudioUnitSubType_DefaultOutput; desc.componentManufacturer=kAudioUnitManufacturer_Apple;
+  AudioComponent comp=AudioComponentFindNext(nullptr,&desc); if(!comp)return; if(AudioComponentInstanceNew(comp,&auUnit)!=noErr)return;
+  AudioStreamBasicDescription fmt={}; fmt.mSampleRate=48000; fmt.mFormatID=kAudioFormatLinearPCM; fmt.mFormatFlags=kAudioFormatFlagIsFloat|kAudioFormatFlagIsPacked; fmt.mBytesPerPacket=8; fmt.mFramesPerPacket=1; fmt.mBytesPerFrame=8; fmt.mChannelsPerFrame=2; fmt.mBitsPerChannel=32;
+  if(AudioUnitSetProperty(auUnit,kAudioUnitProperty_StreamFormat,kAudioUnitScope_Input,0,&fmt,sizeof(fmt))!=noErr){AudioComponentInstanceDispose(auUnit);auUnit=nullptr;return;}
+  static AURenderCallbackStruct cb; cb.inputProc=auRenderCb; cb.inputProcRefCon=nullptr; if(AudioUnitSetProperty(auUnit,kAudioUnitProperty_SetRenderCallback,kAudioUnitScope_Input,0,&cb,sizeof(cb))!=noErr){AudioComponentInstanceDispose(auUnit);auUnit=nullptr;return;}
+  if(AudioUnitInitialize(auUnit)!=noErr){AudioComponentInstanceDispose(auUnit);auUnit=nullptr;return;}
+  if(AudioOutputUnitStart(auUnit)!=noErr){AudioComponentInstanceDispose(auUnit);auUnit=nullptr;return;}
+  auOn=true; }
+void auStop(){ if(auUnit){AudioOutputUnitStop(auUnit);AudioComponentInstanceDispose(auUnit);auUnit=nullptr;} auOn=false; }
 #else
 void auStop(){}
 // AUWAV=scene[,seconds] writes scene.wav next to the harness and quits. Scenes: a VehKind number "veh5", "skate", "amb3", "radio2", "snd9", "bed" (uses W= time/weather)
