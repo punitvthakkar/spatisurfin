@@ -1,4 +1,3 @@
-// clang++ -std=c++20 -O3 -w tools/etc2.cpp -framework OpenGL -o etc2 && ./etc2 <dir with *_diff/_nor/_arm.bmp> <assets dir> [preview.bmp]
 #include "../src/00_core.inc"
 struct Img{int w=0,h=0;std::vector<uint8_t>p;void mk(int W,int H){w=W;h=H;p.assign(W*H*3,0);}uint8_t*at(int x,int y){return&p[(y*w+x)*3];}};
 static Img rdBmp(const std::string&f){Img o;FILE*F=fopen(f.c_str(),"rb");if(!F){fprintf(stderr,"missing %s\n",f.c_str());exit(1);}fseek(F,0,SEEK_END);std::vector<uint8_t>b(ftell(F));rewind(F);fread(b.data(),1,b.size(),F);fclose(F);
@@ -9,7 +8,6 @@ static void wrBmp(const char*f,Img&m){int st=(m.w*3+3)&~3;std::vector<uint8_t>b(
 static Img half(Img&a){Img o;o.mk(std::max(1,a.w/2),std::max(1,a.h/2));for(int y=0;y<o.h;y++)for(int x=0;x<o.w;x++)for(int c=0;c<3;c++)o.at(x,y)[c]=(a.at(x*2,y*2)[c]+a.at(x*2+1,y*2)[c]+a.at(x*2,y*2+1)[c]+a.at(x*2+1,y*2+1)[c]+2)/4;return o;}
 static const int MT[8][2]={{2,8},{5,17},{9,29},{13,42},{18,60},{24,80},{33,106},{47,183}};
 static inline int cl(int v){return v<0?0:v>255?255:v;}
-// best table + selectors for 8 pixels around a base colour
 static int sub(const uint8_t px[16][3],const int*ix,const int*b,int&tab,uint8_t*sel){int best=1<<30;for(int t=0;t<8;t++){int m[4]={MT[t][0],MT[t][1],-MT[t][0],-MT[t][1]},e=0;uint8_t s[8];int pc[4][3];for(int k=0;k<4;k++)for(int c=0;c<3;c++)pc[k][c]=cl(b[c]+m[k]);
     for(int i=0;i<8&&e<best;i++){const uint8_t*p=px[ix[i]];int be=1<<30;for(int k=0;k<4;k++){int r=p[0]-pc[k][0],g=p[1]-pc[k][1],l=p[2]-pc[k][2],d=r*r*3+g*g*5+l*l*2;if(d<be){be=d;s[i]=k;}}e+=be;}
     if(e<best){best=e;tab=t;memcpy(sel,s,8);}}return best;}
@@ -24,7 +22,6 @@ static void enc(const uint8_t px[16][3],uint8_t*out){   // px in column-major or
 static void dec(const uint8_t*in,uint8_t px[16][3]){int b[2][3];bool df=in[3]&2,fl=in[3]&1;for(int c=0;c<3;c++){if(df){int a=in[c]>>3,d=in[c]&7;if(d>3)d-=8;int e=a+d;b[0][c]=a<<3|a>>2;b[1][c]=e<<3|e>>2;}else{b[0][c]=(in[c]>>4)*17;b[1][c]=(in[c]&15)*17;}}
   int t[2]={in[3]>>5,in[3]>>2&7};uint32_t bi=in[4]<<24|in[5]<<16|in[6]<<8|in[7];for(int p=0;p<16;p++){int x=p/4,y=p%4,s=fl?y>1:x>1,k=(bi>>p&1)|(bi>>(p+16)&1)<<1,m=MT[t[s]][k&1]*(k&2?-1:1);for(int c=0;c<3;c++)px[p][c]=cl(b[s][c]+m);}}
 static std::vector<uint8_t> encImg(Img&m){int bw=std::max(1,m.w/4),bh=std::max(1,m.h/4);std::vector<uint8_t>o(bw*bh*8);for(int by=0;by<bh;by++)for(int bx=0;bx<bw;bx++){uint8_t px[16][3];for(int i=0;i<16;i++)memcpy(px[i],m.at(std::min(m.w-1,bx*4+i/4),std::min(m.h-1,by*4+i%4)),3);enc(px,&o[(by*bw+bx)*8]);}return o;}
-// ---- painter for the signs atlas ----
 static Img S;static const int SS=2;static int CX,CY,CW=128;typedef uint32_t U;
 static void px(float x,float y,U c,float a=1){int X=(int)(x*SS),Y=(int)(y*SS);if(X<SS||Y<SS||X>=(CW-1)*SS||Y>=(CW-1)*SS||a<=0)return;uint8_t*d=S.at(CX*SS+X,CY*SS+Y);a=saturate(a);for(int k=0;k<3;k++)d[k]=(uint8_t)lerp(d[k],(c>>(16-8*k))&255,a);}
 template<class F>static void shape(U c,F f){for(int j=SS;j<(CW-1)*SS;j++)for(int i=SS;i<(CW-1)*SS;i++){v2 p{(i+.5f)/SS,(j+.5f)/SS};float d=f(p);if(d<0)px(p.x,p.y,c);}}
@@ -34,7 +31,6 @@ static void rect(float x0,float y0,float x1,float y1,U c){shape(c,[=](v2 p){retu
 static void line(float x0,float y0,float x1,float y1,float w,U c){shape(c,[=](v2 p){return sdSeg(p,{x0,y0},{x1,y1})-w;});}
 static void ngon(float x,float y,float r,int n,float rot,U c){shape(c,[=](v2 p){v2 q=p-v2{x,y};float m=-1e9;for(int i=0;i<n;i++){float a=rot+2*PI*i/n;m=std::max(m,q.x*cosf(a)+q.y*sinf(a)-r);}return m;});}
 
-// stroke letters on a 4 x 6 grid (pairs of digits x y, space = new stroke)
 static const char*GL_(int c){static const char*L[26]={"062046 1434","06003041423303 3344453606","41301001051636 3645","06002042442606","40000646 0333","400006 0333","413010010516364543 4323","0006 4046 0343","2026","4045361605","0006 400346","000646","0600234046","06004640","103041453616050110","06003041423303","103041453616050110 2446","06003041423303 2346","413010010213334445361605","0040 2026","000516364540","002640","0016233640","0046 4006","002340 2326","00400646"};
   static const char*D[10]={"103041453616050110","112026 1636","011030414206 0646","0040234445361605","3633 300444","400003334445361605","401001051636454433 3303","004016","130201103041423313040516364544 4433","433302011030414536"};if(c>='a'&&c<='z')c-=32;if(c>='A'&&c<='Z')return L[c-'A'];if(c>='0'&&c<='9')return D[c-'0'];switch(c){case'!':return"2024 2626";case'?':return"0110304142332324 2626";case'.':return"2626";case':':return"2222 2525";case'-':return"0343";case'+':return"0343 2145";case'%':return"4006 0101 4545";}return"";}
 struct Ltr{std::vector<v2> a,b;float ox,oy,sc,rot,sl;};   // segments
@@ -75,7 +71,6 @@ static void graf(int c){Rng r{(uint32_t)c*7919u+77};for(int i=0;i<9;i++)r.f();
 static void wear(int c,bool poster){Rng r{(uint32_t)c*997u+3};float a=c*13.7f;each([&](v2 v){uint8_t*d=S.at(CX*SS+(int)(v.x*SS),CY*SS+(int)(v.y*SS));if(d[0]+d[1]+d[2]<20)return;float n=fbm(v.x*.07f+a,v.y*.07f),f=nz(v.x*1.3f+a,v.y*1.3f),k=poster?.8f+.22f*n+.07f*(f-.5f):.86f+.14f*n;float g=(d[0]+d[1]+d[2])/3.f,add=0;
     if(poster){float w=fabsf(fbm(v.x*.035f+a,v.y*.05f+3)-.5f);if(w<.012f)k*=1.18f;else if(w<.03f)k*=.86f;float e=std::min(std::min(v.x-7,121-v.x),std::min(v.y-3,125-v.y)),tr=fbm(v.x*.11f+a,v.y*.11f+7);if(e<tr*13-6.5f){d[0]=d[1]=d[2]=0;return;}if(e<tr*13-5){d[0]=205;d[1]=200;d[2]=190;return;}if(tr>.76f){d[0]=188;d[1]=182;d[2]=170;return;}add=9;}
     for(int q=0;q<3;q++)d[q]=(uint8_t)clampf(lerp(d[q],g,poster?.26f:.12f)*k+add,8,255);});}
-// ---- shop products: 4x4 cells of 256 units, lit from the upper left ----
 static void lit(float x,float y,U c,float nx,float gl){float s=.38f+.68f*sqrtf(std::max(0.f,1-nx*nx))-.14f*nx;U o=0;for(int k=0;k<24;k+=8)o|=(U)clampf(((c>>k)&255)*s+gl*255*expf(-90*(nx+.48f)*(nx+.48f))+gl*90*expf(-160*(nx-.7f)*(nx-.7f)),0,255)<<k;px(x,y,o);}
 static const char*BR[]={"KIEZ","SPREE","MATE","KOTTI","FUX","NORD","BÄR","ALEX","PANKE","LIMO","OSTEN","HOPFEN"};
 static void bottle(float x,float b,float w,float h,U gl,U lb,U cap,int br,bool wine=false){float R=w/2;each([&](v2 v){float t=(b-v.y)/h,dx=v.x-x;if(t<0||t>1||fabsf(dx)>R)return;float sh=wine?.62f:.55f,nk=wine?.8f:.84f,r=t<sh?1:t<nk?lerp(1,.36f,smoothstep(sh,nk,t)):.36f;if(t>.94f)r=.42f;if(t<.02f)r=.93f;r*=R;if(fabsf(dx)>r)return;float n=dx/r;U c=t>.94f||(wine&&t>.8f)?cap:gl;bool L=t>.14f&&t<(wine?.46f:.44f);if(L){c=lb;if(t<.18f||t>.40f)c=mixc(lb,0x101010,.55f);}else if(!wine&&t>.68f&&t<.78f)c=lb;else if(t<.62f)c=mixc(c,0xffffff,.10f*nz(v.x*.4f,v.y*.1f));lit(v.x,v.y,c,n,L?.12f:.62f);});
@@ -127,7 +122,6 @@ static void paint(){S.mk(1024*SS,1024*SS);const U Wt=0xf4f4f0,Rd=0xd01c24,Bl=0x1
   case 59:rect(10,2,118,126,0x7a5233);rect(15,7,113,121,0x20262a);text("DÖNER",64,22,2.6f,0xffe11a,.5f);for(int i=0;i<6;i++){rect(22,40+i*13,70+r.i(16),43+i*13,Wt);text(i&1?"4.5":"7.0",98,42+i*13.f,1.2f,0xffe11a,.2f);}break;
   default:{static const U q[]={0xc8202c,0x1c7a44,0x1d5aa8,0xe08a1a};U a=q[c-60];shape(Wt,[](v2){return -1.f;});shape(a,[](v2 p){return ((int)(p.x/16))&1?1.f:-1.f;});}break;}
   wear(c,c>=40&&c<48);}}
-// recolour photo layers that would fight the vertex tint: {layer, target mean r,g,b, saturation kept}
 static void grade(Img&m,int l){static const float G[][5]={{M_PLASTER,222,220,214,.3f},{M_PLASTER_WORN,205,200,190,.6f},{M_METAL,165,168,170,0},{M_COPPER,112,168,146,.1f},{M_SANDSTONE,168,150,120,.6f},{M_CONCRETE,165,163,158,.5f},{M_GRASS,92,106,58,.45f},{M_WOOD,128,104,80,.3f},{M_ASPHALT,98,97,96,.4f},{M_ASPHALT_WORN,104,102,99,.3f},{M_STUCCO_DIRTY,196,184,164,.9f},{M_GRANITE,142,140,136,.35f},{M_PANEL,176,172,163,.5f},{M_FABRIC,170,168,164,.2f},{M_PLANKS,120,92,66,.8f},{M_TILES,205,204,198,.3f},{M_LEAFLITTER,112,92,58,.9f}};
   for(auto&g:G)if((int)g[0]==l){double a[3]={},Y=0;for(size_t i=0;i<m.p.size();i++)a[i%3]+=m.p[i];for(double&x:a)x/=m.p.size()/3;Y=(a[0]+a[1]+a[2])/3;
     for(size_t i=0;i<m.p.size();i+=3){float y=(m.p[i]+m.p[i+1]+m.p[i+2])/3.f;for(int c=0;c<3;c++)m.p[i+c]=(uint8_t)clampf(g[1+c]*lerp(y/(float)Y,m.p[i+c]/(float)a[c],g[4]),4,255);}}}
@@ -157,6 +151,6 @@ int main(int ac,char**av){std::string d=av[1],o=av[2];const int NL=32;
   products();gProd=std::move(S);paint();static std::vector<uint8_t> out[2][NL][11];std::atomic<int> nx{0};std::vector<std::thread>th;
   for(int t=0;t<(int)std::thread::hardware_concurrency();t++)th.emplace_back([&]{for(int j;(j=nx++)<NL*2;){int l=j/2,k=j&1;Img m=layer(d,l,k);for(int q=0;q<11;q++){out[k][l][q]=encImg(m);if(q<10)m=half(m);}}});
   for(auto&t:th)t.join();
-  for(int k=0;k<2;k++){FILE*F=fopen((o+(k?"/texn.bin":"/tex.bin")).c_str(),"wb");uint32_t h[6]={0x58545053,NL,1024,1024,11,0x9274};fwrite(h,4,6,F);for(int q=0;q<11;q++)for(int l=0;l<NL;l++)fwrite(out[k][l][q].data(),1,out[k][l][q].size(),F);fclose(F);}
+  for(int k=0;k<2;k++){FILE*F=fopen((o+(k?"/texn.bin":"/tex.bin")).c_str(),"wb");const uint32_t top=k,size=1024u>>top;uint32_t h[6]={0x58545053,NL,size,size,11-top,0x9274};fwrite(h,4,6,F);for(int q=top;q<11;q++)for(int l=0;l<NL;l++)fwrite(out[k][l][q].data(),1,out[k][l][q].size(),F);fclose(F);}
   if(ac>3){for(int v=0;v<4;v++){Img p;int lv=v<2?0:2,n=v<2?256:64,W=v<2?1024:8*256;p.mk(W,1024);for(int l=v==0?19:v==1?31:0;l<(v==0?20:32);l++)for(int by=0;by<n;by++)for(int bx=0;bx<n;bx++){uint8_t q[16][3];dec(&out[v==3][l][lv][(by*n+bx)*8],q);for(int i=0;i<16;i++)memcpy(p.at((v<2?0:l%8*256)+bx*4+i/4,(v<2?0:l/8*256)+by*4+i%4),q[i],3);}wrBmp((std::string(av[3])+char('0'+v)+".bmp").c_str(),p);}}
   return 0;}

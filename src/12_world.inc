@@ -1,4 +1,3 @@
-// ==== 12_world: Berlin's clock, sky positions, projected weather, city rhythm ====
 World gWorld;
 struct WdWx{float cloud,rain,snow,fog,wind,temp,storm,dir;};
 static double wdSim=0,wdGlideD=0; static float wdGlide=1,wdWetG=0,wdSnowG=0; static World wdFrom; static bool wdOk=false;
@@ -10,7 +9,7 @@ static void wdCivil(int64_t z,int&y,int&m,int&d){z+=719468;int64_t e=(z>=0?z:z-1
 static int wdWday(int64_t z){int w=(int)((z+4)%7);return w<0?w+7:w;}
 static double wdOff(double utc){int y,m,d;wdCivil((int64_t)floor(utc/86400),y,m,d);int64_t a=wdDays(y,3,31),b=wdDays(y,10,31);a-=wdWday(a);b-=wdWday(b);return utc>=a*86400.+3600&&utc<b*86400.+3600?7200:3600;}
 static double wdToUtc(int y,int m,int d,double h){double l=wdDays(y,m,d)*86400.+h*3600;double u=l-3600;return l-wdOff(u)>=0&&wdOff(l-7200)==7200?l-7200:u;}
-static v3 wdHoriz(double jd,double ra,double dec){double g=280.46061837+360.98564736629*(jd-2451545.0)+13.405,H=g*wdRad-ra,la=52.52*wdRad;   // x east, y up, z south
+static v3 wdHoriz(double jd,double ra,double dec){double g=280.46061837+360.98564736629*(jd-2451545.0)+13.405,H=g*wdRad-ra,la=52.52*wdRad;
   return{(float)(-cos(dec)*sin(H)),(float)(sin(la)*sin(dec)+cos(la)*cos(dec)*cos(H)),(float)(-(cos(la)*sin(dec)-sin(la)*cos(dec)*cos(H)))};}
 static double wdSunLon(double T){double M=(357.52911+35999.05029*T)*wdRad;return (280.46646+36000.76983*T+(1.914602-.004817*T)*sin(M)+.019993*sin(2*M)+.000289*sin(3*M)-.00569)*wdRad;}
 static void wdAstro(double utc,v3&sun,v3&moon,float&ph){double jd=utc/86400+2440587.5,T=(jd-2451545)/36525,ep=(23.43929-.0130042*T)*wdRad,L=wdSunLon(T);
@@ -32,7 +31,7 @@ static WdWx wdWxAt(double utc,int force){
   w.temp=wdMon(Tm,doy)+an+wdMon(Ta,doy)*cosf((h-15)*PI/12)*(1.25f-.8f*w.cloud)-front*1.5f;
   float hot=smoothstep(17,24,wdMon(Tm,doy)+an+3)*(wdH(day,11)>.55f?1:0),hs=16+4.5f*wdH(day,12); w.storm=hot*smoothstep(1.6f,.4f,fabsf(h-hs)); w.cloud=std::max(w.cloud,hot*smoothstep(4,1,fabsf(h-hs))*.96f); w.rain=std::max(w.rain,w.storm*(.6f+.4f*wdN(d*60,13))); w.wind+=w.storm*7; w.temp-=hot*(h>hs?4*smoothstep(0,1,h-hs):0);
   float sea=smoothstep(235,290,doy)*(1-smoothstep(335,365,doy)*.45f)+(doy<60?.4f:0); w.fog=std::min(1.f,sea)*smoothstep(.55f,.85f,wdH(day,14))*smoothstep(1.5f,5,h)*(1-smoothstep(8.5f,11.5f,h))*(1-front)*smoothstep(7,3.5f,w.wind)+w.rain*.06f;
-  if(force==WX_LIVE){ w.cloud=.10f+.38f*w.cloud; w.storm=0; w.fog*=.12f; w.wind=std::min(w.wind,4.5f); w.rain=w.rain>.62f?(w.rain-.62f)*.45f:0; }   // live days stay calm and clear: the city is the subject, not the weather
+  if(force==WX_LIVE){ w.cloud=.10f+.38f*w.cloud; w.storm=0; w.fog*=.12f; w.wind=std::min(w.wind,4.5f); w.rain=w.rain>.62f?(w.rain-.62f)*.45f:0; }
   float q=.75f+.25f*wdN(d*40,18); switch(force){
     case WX_CLEAR:w.cloud=.06f+.1f*q;w.rain=w.fog=w.storm=0;w.wind=std::min(w.wind,4.f);break; case WX_CLOUDY:w.cloud=.45f+.12f*q;w.rain=w.fog=w.storm=0;break; case WX_OVERCAST:w.cloud=.97f;w.rain=w.storm=0;w.fog=.06f;break;
     case WX_DRIZZLE:w.cloud=.95f;w.rain=.26f*q;w.fog=.1f;w.storm=0;w.temp=std::max(w.temp,3.f);break; case WX_RAIN:w.cloud=1;w.rain=.78f*q;w.fog=.06f;w.storm=0;w.temp=std::max(w.temp,4.f);w.wind=std::max(w.wind,4.5f);break;
@@ -47,7 +46,6 @@ static void wdCompute(double utc,World&W){
   wdAstro(utc,W.sun,W.moon,W.moonPhase);W.sunEl=asinf(clampf(W.sun.y,-1,1))/(float)wdRad;W.moonEl=asinf(clampf(W.moon.y,-1,1))/(float)wdRad;W.night=smoothstep(1,-7,W.sunEl);
   WdWx w=wdWxAt(utc,W.wx);W.cloud=w.cloud;W.rain=w.rain;W.snow=w.snow;W.fog=w.fog;W.wind=w.wind;W.tempC=w.temp;W.windDir={sinf(w.dir+PI),-cosf(w.dir+PI)};
   float q=W.doy;W.leaf=smoothstep(103,128,q)*(1-smoothstep(292,328,q));W.autumn=smoothstep(262,300,q)*(q<340);
-  // photocells: dark clouds switch the lamps on a little earlier; a short flicker while they warm up
   float x=W.sunEl+W.cloud*-2.2f-W.fog*1.5f,on=smoothstep(-.6f,-2.4f,x);if(on>.02f&&on<.75f&&W.timeScale<20)on*=.55f+.45f*(wdH((int64_t)(loc*9),21)>.42f?1:0);W.lamps=on;
   static const uint8_t tw[24]={14,8,5,5,9,22,48,82,92,74,62,62,66,68,74,86,96,98,84,62,46,38,31,22},te[24]={30,24,17,12,9,9,12,18,28,42,56,64,68,66,64,64,64,62,58,50,44,40,38,34},
     pw[24]={14,8,5,3,3,9,28,58,72,56,54,62,76,74,68,76,86,95,92,78,60,46,34,22},pe[24]={44,38,30,22,15,10,9,12,22,40,60,76,84,88,90,90,86,80,74,68,62,58,56,50},
@@ -72,7 +70,6 @@ void wdStep(float dt){if(!wdOk)wdInit();World&W=gWorld;if(W.live){double n=wdNow
     WL(cloud);WL(rain);WL(snow);WL(fog);WL(wind);WL(tempC);WL(wet);WL(snowCover);WL(leaf);WL(autumn);WL(traffic);WL(people);WL(homes);WL(offices);WL(nightlife);WL(xmas);
 #undef WL
     W.windDir=norm(lerp(F.windDir,W.windDir,g));}
-  // lightning: a doubled flash, thunder follows at the speed of sound
   float storm=cur.storm*W.rain;wdFlashT+=dt;if(storm>.3f&&(wdNextL-=dt)<0){wdNextL=wdR.r(5,17);wdFlash=wdR.r(.45f,1);wdFlashT=0;float km=wdR.r(.4f,3.2f);for(int i=0;i<4;i++)if(wdThunder[i]<0){wdThunder[i]=km*2.9f;wdThVol[i]=clampf(1.15f-km*.28f,.2f,1);break;}}
   fl=wdFlashT<.7f?wdFlash*(expf(-wdFlashT*16)+.8f*(wdFlashT>.13f?expf(-(wdFlashT-.13f)*9):0)):0;W.lightning=saturate(fl);
   for(int i=0;i<4;i++)if(wdThunder[i]>=0){wdThunder[i]-=dt;if(wdThunder[i]<0){wdThunder[i]=-1;auPlay(SN_THUNDER,wdThVol[i]);}}}

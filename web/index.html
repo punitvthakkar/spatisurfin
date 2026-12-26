@@ -2,7 +2,7 @@
 <html lang="en"><head><meta charset="utf-8">
 <title>Späti Surfin</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="description" content="Skate, cycle and ride through a living Berlin, from Späti to Späti. Plays in the browser on phones and computers.">
+<meta name="description" content="Skate, cycle, kite and fly through a living Berlin, from Tempelhofer Feld to the Brandenburger Tor. Plays in the browser on phones and computers.">
 <meta name="theme-color" content="#17113F"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
 <style>
@@ -17,9 +17,9 @@ a{color:#ffd9a0}small{opacity:.72;max-width:44em}#probe{position:fixed;visibilit
 </style></head><body>
 <canvas id="canvas" tabindex="0"></canvas><div id="probe"></div>
 <div id="start"><img src="icon.png" alt=""><h1>Späti Surfin</h1>
-<p>Skate, cycle and drift through Berlin, from Späti to Späti. Left thumb moves, right thumb looks. Tap things to use them.</p>
+<p>Skate, cycle, kite and fly through a real Berlin, from Tempelhofer Feld to the Brandenburger Tor. Left thumb moves, right thumb looks. Tap things to use them.</p>
 <button id="go" disabled>Loading…</button>
-<small id="note">About 20 MB, once. Best on a recent phone, held sideways. <a href="SpaetiSurfin.apk" download>Android app (sharper, faster)</a><br>Map data © OpenStreetMap contributors (ODbL). Textures: Poly Haven, ambientCG (CC0).</small></div>
+<small id="note">About 24 MB, once. Best on a recent phone, held sideways. <a href="SpaetiSurfin.apk" download>Android app (sharper, faster)</a><br>Map data © OpenStreetMap contributors (ODbL). Aerial photos: Geoportal Berlin 2024 (dl-de/zero-2-0). Textures: Poly Haven, ambientCG (CC0).</small></div>
 <script>
 'use strict';
 const cv=document.getElementById('canvas'),go=document.getElementById('go'),start=document.getElementById('start'),probe=document.getElementById('probe');
@@ -42,7 +42,7 @@ function send(type,id,x,y){if(!ready||!started)return;const p=pos(x,y);Module._w
 const opt={passive:false};
 for(const[n,k]of[['touchstart',0],['touchmove',1],['touchend',2],['touchcancel',2]])cv.addEventListener(n,e=>{e.preventDefault();for(const t of e.changedTouches)send(k,t.identifier&0xffffff,t.clientX,t.clientY);wake();},opt);
 let md=false;cv.addEventListener('mousedown',e=>{md=true;send(0,7777,e.clientX,e.clientY);wake();});addEventListener('mousemove',e=>{if(md)send(1,7777,e.clientX,e.clientY);});addEventListener('mouseup',e=>{if(md)send(2,7777,e.clientX,e.clientY);md=false;});
-// computer keys: WASD or arrows move, space pops, E uses, Esc pauses
+cv.addEventListener('wheel',e=>{e.preventDefault();if(!ready||!started)return;const p=pos(e.clientX,e.clientY);Module._webWheel(e.deltaY*(e.deltaMode?40:1)*dpr,p[0],p[1]);wake();},opt);
 const K={};let stick=false;const at=(fx,fy)=>[cv.width*fx,cv.height*fy];const raw=(t,id,x,y)=>{if(ready&&started)Module._webTouch(t,id,x,y);};
 function keys(){const x=(K.KeyD||K.ArrowRight?1:0)-(K.KeyA||K.ArrowLeft?1:0),y=(K.KeyS||K.ArrowDown?1:0)-(K.KeyW||K.ArrowUp?1:0),[cx,cy]=at(.16,.62),r=90*dpr;if(x||y){if(!stick){stick=true;raw(0,8001,cx,cy);}raw(1,8001,cx+x*r,cy+y*r);}else if(stick){stick=false;raw(2,8001,cx,cy);}}
 function tap(id,fx,fy,dy,ms){const[x,y]=at(fx,fy);raw(0,id,x,y);setTimeout(()=>raw(1,id,x,y+dy*dpr),ms/2);setTimeout(()=>raw(2,id,x,y+dy*dpr),ms);}

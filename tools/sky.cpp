@@ -1,4 +1,3 @@
-// Poly Haven .hdr -> assets/sky.bin (RGB9_E5 upper hemisphere, u 0 = north clockwise, v 0 = zenith). ./sky in.hdr out.bin preview.bmp   Sun is rotated to the south-west.
 #include <cstdio>
 #include <cstdint>
 #include <cmath>
