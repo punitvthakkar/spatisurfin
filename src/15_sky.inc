@@ -236,9 +236,11 @@ float density(vec3 p,float h,float c,bool fine){
   float n=textureLod(uVolume,p.xzy/2.3,0.).r+uWeather.y*.45;
   float d=clamp((n-1.+body)/max(body,.05),0.,1.);
   if(fine&&d>0.){
-    float e=textureLod(uVolume,p.xzy/.64+.31,0.).g;
-    e=mix(1.-e,e,clamp(h*5.,0.,1.)*.25);
-    d=clamp((d-e*.52*(1.-.6*d)*(1.-.6*uWeather.y))/.62,0.,1.);
+    vec3 turned=vec3(.8*p.x-.6*p.z,p.y,.6*p.x+.8*p.z);
+    float e=textureLod(uVolume,p.xzy/.83+.31,0.).g*.55+textureLod(uVolume,turned.xzy/.29,0.).g*.45;
+    e=clamp(2.05-2.6*e,0.,1.);
+    e=mix(e,1.-e,clamp(1.-h*6.,0.,1.)*.5);
+    d=clamp((d-e*.92*(1.-.45*d)*(1.-.55*uWeather.y))/.75,0.,1.);
   }
   return d;
 }
@@ -630,7 +632,7 @@ void skyStep(){
 
 const char*skyGLSL=R"(
 uniform highp sampler2D uSkyL; uniform mediump sampler2D uSkyP,uSkyN;
-uniform highp vec3 uSkyS,uSkyM; uniform highp mat3 uSkyE; uniform highp vec4 uSkyW,uSkyF; uniform highp vec2 uSkyD; uniform mediump vec4 uSkyA; uniform mediump vec3 uSkyC[7];
+uniform highp vec3 uSkyS,uSkyM; uniform highp mat3 uSkyE; uniform highp vec4 uSkyW,uSkyF; uniform mediump vec4 uSkyA; uniform mediump vec3 uSkyC[7];
 highp vec3 skyUv(highp vec3 d){ highp float e=asin(clamp(d.y,0.,1.))*.63661977; return vec3(atan(d.z,d.x)*.15915494,sqrt(e),pow(max(e,1e-5),.6)); }
 highp vec3 skyAtm(highp vec3 q){
   highp vec2 p=vec2(.5+126.*abs(fract(q.x-uSkyF.z+.5)-.5),.5+63.*q.y)/vec2(128.,192.);
@@ -643,14 +645,6 @@ mediump vec4 skySoft(highp vec3 q,highp float side){
   highp vec2 lo=(i-.5+w1/a)/size,hi=(i+1.5+w3/b)/size;
   highp vec2 y=(clamp(vec2(lo.y,hi.y),.002,.998)+side)*.5;
   return a.y*(a.x*textureLod(uSkyP,vec2(lo.x,y.x),0.)+b.x*textureLod(uSkyP,vec2(hi.x,y.x),0.))+b.y*(a.x*textureLod(uSkyP,vec2(lo.x,y.y),0.)+b.x*textureLod(uSkyP,vec2(hi.x,y.y),0.));
-}
-mediump vec4 skyDetail(mediump vec4 k,highp vec3 d){
-  highp vec2 p=d.xz/(d.y+.55)+uSkyD*.35;
-  mediump vec2 warp=texture(uSkyN,p*.9).ra-.5;
-  mediump float puff=texture(uSkyN,p*1.7+warp*.10).r*.5+texture(uSkyN,p.yx*3.9+warp*.16).b*.5-.5,near=smoothstep(.02,.18,d.y);
-  k.a=clamp(k.a+puff*near*3.6*k.a*(1.-k.a),0.,1.);
-  k.rg*=1.+puff*near*vec2(.16,.20);
-  return k;
 }
 highp vec3 skyDrift(highp vec3 d,highp vec2 w){ return skyUv(normalize(vec3(d.x+w.x*d.y,d.y,d.z+w.y*d.y))); }
 mediump float skyFar(highp float y){ return exp(-.07/(y+sqrt(y*y+.0009))); }
@@ -696,12 +690,10 @@ mediump vec3 skyMoon(mediump vec3 c,highp vec3 d,mediump float clear){
 mediump vec3 skyColor(highp vec3 ray){
   highp vec3 d=normalize(vec3(ray.x,max(ray.y,.0008),ray.z)),q=skyUv(d);
   mediump vec3 air=skyAtm(q),c=air;
-  mediump vec4 g=textureLod(uSkyN,vec2(q.x*28.,q.y*q.y*7.),.5);
-  highp vec3 wobble=vec3((g.b-.5)*.0013,0.,(g.a-.5)*.0050);
   mediump vec4 k=vec4(0.);
-  if(uSkyF.y<.999)k+=skySoft(skyDrift(d,uSkyW.xy)+wobble,0.)*(1.-uSkyF.y);
-  if(uSkyF.y>.001)k+=skySoft(skyDrift(d,uSkyW.zw)+wobble,1.)*uSkyF.y;
-  k=skyDetail(k,d);
+  if(uSkyF.y<.999)k+=skySoft(skyDrift(d,uSkyW.xy),0.)*(1.-uSkyF.y);
+  if(uSkyF.y>.001)k+=skySoft(skyDrift(d,uSkyW.zw),1.)*uSkyF.y;
+
   mediump float clear=1.-k.a,s=max(dot(d,uSkyS),0.),s4=s*s*s*s,far=skyFar(d.y);
   highp float ds=length(d-uSkyS),r=ds/.0058;
   if(uSkyA.x>.02&&clear>.05)c+=skyStar(d)*(uSkyA.x*smoothstep(.02,.35,d.y));
@@ -711,7 +703,7 @@ mediump vec3 skyColor(highp vec3 ray){
   c=skyMoon(c,d,clear);
   mediump float ice=k.b*far*(1.-uSkyA.y);
   c=c*(1.-.45*ice)+uSkyC[2]*(ice*(.55+1.5*s4*s4));
-  mediump vec3 cloud=skyCloud(k)*(1.+(g.b-.5)*.20*k.a);
+  mediump vec3 cloud=skyCloud(k);
   cloud+=uSkyC[3]*(k.a*(.25+k.r)*1.5*exp(-d.y*4.5)*uSkyA.x);
   c=c*clear+mix(air*k.a,cloud,far);
   c+=uSkyC[3]*(1.7*exp(-d.y*7.)+.10)*(1.-.35*k.a)+vec3(.0022,.0046,.0125)*(uSkyA.x*clear);
@@ -720,12 +712,12 @@ mediump vec3 skyColor(highp vec3 ray){
 }
 )";
 
-enum SkyUniform{SU_LUT,SU_PANO,SU_NOISE,SU_SUN,SU_MOON,SU_EQUATOR,SU_WIND,SU_FRAME,SU_AIR,SU_COLOUR,SU_DRIFT,SU_COUNT};
+enum SkyUniform{SU_LUT,SU_PANO,SU_NOISE,SU_SUN,SU_MOON,SU_EQUATOR,SU_WIND,SU_FRAME,SU_AIR,SU_COLOUR,SU_COUNT};
 struct SkyUniforms{ GLuint program; GLint at[SU_COUNT]; };
 static const GLint*skyUniforms(GLuint p){
   static std::vector<SkyUniforms> known;
   for(const SkyUniforms&u:known)if(u.program==p)return u.at;
-  const char*names[SU_COUNT]={"uSkyL","uSkyP","uSkyN","uSkyS","uSkyM","uSkyE","uSkyW","uSkyF","uSkyA","uSkyC","uSkyD"};
+  const char*names[SU_COUNT]={"uSkyL","uSkyP","uSkyN","uSkyS","uSkyM","uSkyE","uSkyW","uSkyF","uSkyA","uSkyC"};
   SkyUniforms u{p,{}};
   for(int i=0;i<SU_COUNT;i++)u.at[i]=glGetUniformLocation(p,names[i]);
   known.push_back(u);
@@ -751,5 +743,4 @@ void skyBind(GLuint p,int unit){
   glUniform4f(at[SU_FRAME],skyWeight(sky.lutFade),skyWeight(sky.panoFade),atan2f(s.z,s.x)/(2*PI),fmodf(gTime,628.f));
   glUniform4f(at[SU_AIR],sky.stars,skyOvercast(),sky.rain,sky.fog);
   glUniform3fv(at[SU_COLOUR],7,&sky.colour[0].x);
-  glUniform2f(at[SU_DRIFT],fmodf(sky.wind.x,200/.35f),fmodf(sky.wind.y,200/.35f));
 }
