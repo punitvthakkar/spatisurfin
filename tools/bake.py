@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-# OSM json -> assets/map{0,1}.bin. Usage: python3 -I tools/bake.py (from any directory). Data (c) OpenStreetMap contributors, ODbL.
 import json, math, struct, os, re, zlib
 from collections import defaultdict, Counter
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MAPS = [(52.5290, 13.4050, (52.5085, 13.3915, 52.5430, 13.4180), ['museum', 'alex_eberswalder']),
-        (52.4995, 13.4205, (52.4955, 13.4120, 52.5035, 13.4290), ['kreuzberg'])]
-LM = ['Fernsehturm', 'Berliner Dom', 'Altes Museum', 'Alte Nationalgalerie', 'Neues Museum', 'James-Simon', 'Bode-Museum', 'Bodemuseum', 'Pergamon', 'Humboldt Forum',
+        (52.4995, 13.4205, (52.4955, 13.4120, 52.5035, 13.4290), ['kreuzberg']),
+        (52.4750, 13.4020, (52.4645, 13.3800, 52.4855, 13.4245), ['tempelhof']),
+        (52.5140, 13.3555, (52.5068, 13.3300, 52.5212, 13.3810), ['tiergarten'])]
+LM = ['Brandenburger Tor', 'Reichstag', 'Bundeskanzleramt', 'Haus der Kulturen', 'Siegess', 'Schloss Bellevue', 'Philharmonie', 'Flughafen Tempelhof', 'Fernsehturm', 'Berliner Dom', 'Altes Museum', 'Alte Nationalgalerie', 'Neues Museum', 'James-Simon', 'Bode-Museum', 'Bodemuseum', 'Pergamon', 'Humboldt Forum',
       'Park Inn', '030', 'Berlinian', 'Nikolaikirche', 'Marienkirche', 'Rotes Rathaus', 'Haus des Lehrers', 'Weltzeituhr', 'Volksbühne', 'Märkisches Museum', 'Neues Kreuzberger Zentrum',
       'Alexanderhaus', 'Berolinahaus', 'Staatsratsgebäude', 'Marstall', 'Ribbeck', 'Zentrum Kreuzberg', 'Humboldt-Forum', 'Berliner Schloss', 'Volksb', 'NKZ']
 PAL = [0xf0dfbd, 0xe8d3a6, 0xefe6d4, 0xdcc9ae, 0xe9c9a4, 0xd9d6c8, 0xc9d2c4, 0xe6c2b0, 0xd4c3c0, 0xf2e8c8, 0xc8d3d8, 0xe0b98f, 0xdedad0, 0xead9c9, 0xcfc5b2]
@@ -185,7 +186,7 @@ def bake(mid):
                 if c is None: c = MATC.get(t.get('building:material') or t.get('building:facade:material'))
                 hsh = zlib.crc32(str(i).encode())
                 if c is None: c = PAL[hsh % len(PAL)] if use in (0, 1) else [0xcfcac0, 0xd8d4ca, 0xc4c2ba, 0xe0d8c8, 0xbfc4c4][hsh % 5]
-                d = dict(p=r, h=h, mh=mh, lv=int(min(255, max(1, lv or round((h - mh - 2) / 3.6) or 1))), use=use, rf=rf, c=c, n=name, a=ar, tag=tag, lm=bool(name and any(s in name for s in LM)), inn=len(inn),
+                d = dict(known=tag or lv is not None, p=r, h=h, mh=mh, lv=int(min(255, max(1, lv or round((h - mh - 2) / 3.6) or 1))), use=use, rf=rf, c=c, n=name, a=ar, tag=tag, lm=bool(name and any(s in name for s in LM)), inn=len(inn),
                          bb=(min(q[0] for q in r), min(q[1] for q in r), max(q[0] for q in r), max(q[1] for q in r)))
                 (PT if bp and bp != 'no' and not (bt and bt != 'no') else B).append(d)
             if not lmpoly: continue
@@ -200,7 +201,7 @@ def bake(mid):
             k, w = HW[hw]
             if hw != 'steps' and tun and num(t.get('layer'), 0) < 0 and k > 2: continue
             w = num(t.get('width')) or (lanes * 3.2 + (1.5 if k == 1 else 0) if lanes else w)
-            w = min(max(w, 1.5), 26)
+            w = min(max(w, 1.5), 45)
             if t.get('oneway') == 'yes' and not lanes and k < 2 and not t.get('width'): w = min(w, 7)
             one = 1 if t.get('oneway') == 'yes' or t.get('junction') == 'roundabout' else 2 if t.get('oneway') == '-1' else 0
             R.append((simplify(g, False, .2), w, k, min(lanes or (1 if one else 2), 8) if k < 3 else 1, one, SURF.get((t.get('surface') or '').split(':')[0], 0 if k < 4 else 2), br, tun, name))
@@ -212,12 +213,17 @@ def bake(mid):
             if (na == 'water' or t.get('waterway') in ('riverbank', 'dock') or lu == 'basin') and not (t.get('water') in ('fountain', 'pool', 'reflecting_pool', 'wastewater') or t.get('amenity') == 'fountain' or under or tun): k = 0
             elif le == 'playground': k = 4
             elif le == 'pitch': k = 3
-            elif le in ('park', 'garden') or lu in ('grass', 'village_green', 'recreation_ground', 'cemetery', 'flowerbed', 'meadow', 'forest') or na in ('grassland', 'scrub', 'wood', 'shrubbery'): k = 1
+            elif le in ('park', 'garden') or lu in ('grass', 'village_green', 'recreation_ground', 'cemetery', 'flowerbed', 'meadow', 'forest', 'allotments') or na in ('grassland', 'scrub', 'wood', 'shrubbery', 'heath'): k = 1
             elif t.get('place') == 'square' : k = 2
             else: continue
             for r, inn in polys(e):
                 if near(r) or k == 0: A.append((k, r, inn))
-    # building parts: match with outlines
+    if mid > 1:
+        for d in B:
+            if d['use'] or d['known'] or d['a'] > 220: continue
+            x0, z0, x1, z1 = d['bb']
+            if not any(o is not d and o['a'] > 40 and o['bb'][0] < x1 + 1 and o['bb'][2] > x0 - 1 and o['bb'][1] < z1 + 1 and o['bb'][3] > z0 - 1 for o in B):
+                d['h'], d['lv'] = 6.2, 2
     grid = defaultdict(list)
     for d in B:
         d['kids'] = []
@@ -285,4 +291,5 @@ def bake(mid):
     for s in LM:
         m = [(d['n'], d['use'], round(d['h']), round(d['a'])) for d in out if d['n'] and s in d['n']]
         print('  ', s, m[:4])
-for m in range(2): bake(m)
+import sys
+for m in map(int, sys.argv[1:] or range(4)): bake(m)

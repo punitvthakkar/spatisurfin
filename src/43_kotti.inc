@@ -1,28 +1,26 @@
-// ==== 43_kotti (agent K): hand-built Kottbusser Tor. ktQ() = metres east/south of 52.4990,13.4183 ====
 struct KtC{ Mesh*m; v2 lo,hi; int lod; bool in(v2 p)const{return p.x>=lo.x&&p.x<hi.x&&p.y>=lo.y&&p.y<hi.y;} };
-struct KtB{ float x,z; float h0; int floors; int style; int idx; };   // OSM centroid (ktQ frame), style 0 NKZ slab, 1 low retail, 2 post-war tower, 3 owned but drawn by the gallery
+struct KtB{ float x,z; float h0; int floors; int style; int idx; };
 static KtB ktB[]={ {-59.3f,-102.9f,8.6f,9,0,-1},{27.f,-118.f,8.6f,9,0,-1},{66.f,-83.f,4.4f,11,0,-1},{92.f,-53.f,8.6f,9,0,-1},{-46.8f,-85.4f,0,3,1,-1},{47.f,-46.f,0,3,1,-1},{91.f,-34.f,0,3,1,-1},
-  {-84.f,-22.f,4.4f,10,2,-1},{-30.8f,51.5f,4.4f,10,2,-1},{-30.5f,67.f,4.4f,10,2,-1},{64.5f,64.9f,4.4f,9,2,-1},{27.8f,-94.7f,0,0,3,-1},{7,.7f,0,0,3,-1},{-60.2f,7.6f,0,0,3,-1},{74,-6.1f,0,0,3,-1},{643.1f,-28.1f,0,0,3,-1} };   // the last four: OSM station footprints, drawn as open viaduct + hall
+  {-84.f,-22.f,4.4f,10,2,-1},{-30.8f,51.5f,4.4f,10,2,-1},{-30.5f,67.f,4.4f,10,2,-1},{64.5f,64.9f,4.4f,9,2,-1},{27.8f,-94.7f,0,0,3,-1},{7,.7f,0,0,3,-1},{-60.2f,7.6f,0,0,3,-1},{74,-6.1f,0,0,3,-1},{643.1f,-28.1f,0,0,3,-1} };
 static std::vector<uint8_t> ktOwned; static int ktMap=-1;
 static const uint32_t ktWhite=rgb(216,212,202),ktOchre=rgb(176,146,84),ktConc=rgb(172,168,160),ktSteel=rgb(104,117,107),ktSteelD=rgb(80,91,84),ktIron=rgb(52,54,54),ktDark=rgb(40,40,42),ktYel=rgb(226,176,34),ktBlue=rgb(28,62,140),ktW1=rgb(255,255,255);
 static v2 ktQ(float x,float z){return{x*1.00397f-149.09f,z*.9944f+55.29f};}
 static v3 kt3(v2 p,float y){return{p.x,y,p.y};}
-static float ktYaw(v2 d){return atan2f(d.x,-d.y)-PI*.5f;}   // yaw whose right vector is d
+static float ktYaw(v2 d){return atan2f(d.x,-d.y)-PI*.5f;}
 static float ktLut(const v2*t,int n,float x){ if(x<=t[0].x)return t[0].y; for(int i=0;i+1<n;i++)if(x<=t[i+1].x)return lerp(t[i].y,t[i+1].y,(x-t[i].x)/(t[i+1].x-t[i].x)); return t[n-1].y; }
 static float ktKA(float x){ static const v2 t[]={{-116,16},{-82,9},{-54,3},{-27,-1},{-8,-4},{17,-7},{34,-8},{66,-10},{89,-10}}; return ktLut(t,9,x); }
 static float ktKB(float x){ static const v2 t[]={{-115,19},{-88,13},{-80,12},{-52,10},{-11,8},{9,7},{29,5},{45,2},{67,0},{80,-3},{89,-4}}; return ktLut(t,11,x); }
 static float ktGA(float x){ static const v2 t[]={{598.7f,-25.3f},{621,-27.1f},{700.9f,-35.3f},{738,-38.9f}}; return ktLut(t,4,x); }
 static float ktGB(float x){ static const v2 t[]={{598.7f,-22.3f},{618.6f,-23.9f},{668.3f,-29.5f},{682.4f,-31.f},{738.2f,-35.9f}}; return ktLut(t,5,x); }
-struct KtSt{ float x0,x1,h0,h1; float(*A)(float),(*B)(float); float ex; bool side; const char*name; int N; };   // ex: hall wall beyond the track centre; side: side platforms, else island
+struct KtSt{ float x0,x1,h0,h1; float(*A)(float),(*B)(float); float ex; bool side; const char*name; int N; };
 static const KtSt ktSt[2]={{-82,89,-54,65,ktKA,ktKB,3.f,false,"Kottbusser Tor",36},{612,734,622,722,ktGA,ktGB,5.4f,true,"Görlitzer Bahnhof",26}};
 static float ktZA(float x){return ktKA(x);} static float ktZB(float x){return ktKB(x);}
 static const float ktDk=5.5f;
 static v2 ktCen(const v2*p,int n,float&A){ float a=0;v2 c{0,0}; for(int i=0;i<n;i++){v2 q=p[i]-p[0],r=p[(i+1)%n]-p[0];float k=cross(q,r);a+=k;c+=(q+r)*k;} A=fabsf(a)*.5f; return fabsf(a)>1e-3f?p[0]+c/(3*a):p[0]; }
-template<class T> auto ktNB(T i,int)->decltype(mapNoBlock(i),void()){mapNoBlock(i);} template<class T> void ktNB(T,long){}   // works with and without 30_map's mapNoBlock
+template<class T> auto ktNB(T i,int)->decltype(mapNoBlock(i),void()){mapNoBlock(i);} template<class T> void ktNB(T,long){}
 void kottiInit(){ ktMap=gMapId; ktOwned.assign(gMap.b.size(),0); for(auto&b:ktB)b.idx=-1; if(gMapId!=1)return;
   for(auto&k:ktB){ v2 q=ktQ(k.x,k.z); float best=9; for(size_t i=0;i<gMap.b.size();i++){ float A; const Bld&b=gMap.b[i]; v2 c=ktCen(b.p,b.n,A); if(A<40||A>2600||ktOwned[i])continue; float d=len(c-q); if(d<best){best=d;k.idx=(int)i;} }
     if(k.idx>=0){ktOwned[k.idx]=1;if(k.style==3)ktNB(k.idx,0);} if(getenv("KTDBG"))LOGI("kt %g %g -> %d d %.1f h %.1f minh %.1f lv %d",k.x,k.z,k.idx,best,k.idx>=0?gMap.b[k.idx].h:0,k.idx>=0?gMap.b[k.idx].minh:0,k.idx>=0?gMap.b[k.idx].levels:0); }
-  // station footprints etc. under the elevated line: every building whose centroid is within 14 m of an open U-Bahn viaduct
   for(size_t i=0;i<gMap.b.size();i++){ if(ktOwned[i])continue; float A; v2 c=ktCen(gMap.b[i].p,gMap.b[i].n,A); bool hit=false; for(size_t j=0;j<gMap.r.size()&&!hit;j++){ const Road&r=gMap.r[j]; if(r.kind!=RD_SUBWAY||r.tunnel||!r.bridge)continue; for(int k=0;k+1<r.n&&!hit;k++){ v2 e=r.p[k+1]-r.p[k]; float l=dot(e,e); if(l<.01f)continue; hit=len(c-r.p[k]-e*saturate(dot(c-r.p[k],e)/l))<14; } }
     if(hit){ ktOwned[i]=1; ktNB((int)i,0); if(getenv("KTDBG"))LOGI("kt viaduct claims %d at %.0f %.0f A %.0f h %.1f",(int)i,c.x,c.y,A,gMap.b[i].h); } }
   if(getenv("KTDBG"))for(size_t j=0;j<gMap.r.size();j++){ const Road&r=gMap.r[j]; if(r.kind>RD_STREET||r.tunnel)continue; for(int k=0;k<r.n;k++){ v3 p{r.p[k].x,.1f,r.p[k].y},q=p; if(fabsf(p.x+149)>110||fabsf(p.z-20)>110)continue; mapPush(q,.4f,1.8f); if(len(q-p)>.05f)LOGI("kt BLOCKED road %d at %.1f %.1f",(int)j,p.x,p.z); } }
@@ -31,10 +29,9 @@ void kottiInit(){ ktMap=gMapId; ktOwned.assign(gMap.b.size(),0); for(auto&b:ktB)
 bool kottiOwns(int i){ return ktMap==1&&i>=0&&i<(int)ktOwned.size()&&ktOwned[i]; }
 bool kottiOwnsRoadside(v2 p){ if(gMapId!=1)return false; float x=(p.x+149.09f)/1.00397f,z=(p.y-55.29f)/.9944f; for(auto&S:ktSt)if(x>S.x0&&x<S.x1&&z>S.A(x)-8&&z<S.B(x)+8)return true; return false; }
 
-// facade frame: o bottom-left seen from outside, d to the right, n outwards
 struct KtF{ Mesh*m; v3 o,d,n; float yaw; v3 at(float x,float y,float z)const{return o+d*x+n*z+v3{0,y,0};}
   void q(float x0,float y0,float x1,float y1,float z,uint8_t mat,uint32_t c,uint8_t ao=255)const{ m->quad(at(x0,y0,z),at(x1,y0,z),at(x1,y1,z),at(x0,y1,z),mat,c,{0,0},{x1-x0,y1-y0},ao); }
-  void hz(float x0,float x1,float y,float z0,float z1,bool up,uint8_t mat,uint32_t c,uint8_t ao=255)const{ float a=up?z1:z0,b=up?z0:z1; m->quad(at(x0,y,a),at(x1,y,a),at(x1,y,b),at(x0,y,b),mat,c,{0,0},{x1-x0,fabsf(z1-z0)},ao); }   // z1 > z0
+  void hz(float x0,float x1,float y,float z0,float z1,bool up,uint8_t mat,uint32_t c,uint8_t ao=255)const{ float a=up?z1:z0,b=up?z0:z1; m->quad(at(x0,y,a),at(x1,y,a),at(x1,y,b),at(x0,y,b),mat,c,{0,0},{x1-x0,fabsf(z1-z0)},ao); }
   void side(float x,float y0,float y1,float z0,float z1,bool right,uint8_t mat,uint32_t c,uint8_t ao=255)const{ float a=right?z0:z1,b=right?z1:z0; (void)0; m->quad(at(x,y0,right?b:b),at(x,y0,a),at(x,y1,a),at(x,y1,b),mat,c,{0,0},{fabsf(z1-z0),y1-y0},ao); }
   void bx(float x,float y,float z,float hx,float hy,float hz_,uint8_t mat,uint32_t c)const{ m->box(at(x,y,z),{hx,hy,hz_},yaw,mat,c); }
   void sign(float x,float y,float z,float hw,float hh,int cell,uint32_t c=0xffffffff)const{ v2 a,b; signUV(cell,a,b); m->quad(at(x-hw,y-hh,z),at(x+hw,y-hh,z),at(x+hw,y+hh,z),at(x-hw,y+hh,z),M_SIGNS,c,a,b); }
@@ -50,7 +47,6 @@ static void ktLoggia(const KtF&f,float x0,float x1,float y,float h,Rng&r,uint32_
   f.q(x0,y,x1,y+h,-D,M_PLASTER_WORN,shade(wall,.72f),190); f.side(x0,y,y+h,-D,0,false,M_PLASTER,r.i(3)?acc:shade(wall,.85f),215); f.side(x1,y,y+h,-D,0,true,M_PLASTER,r.i(3)?acc:shade(wall,.85f),215);
   f.hz(x0,x1,y+.02f,-D,0,true,M_CONCRETE,ktConc,170); f.hz(x0,x1,y+h-.16f,-D,0,false,M_PLASTER,shade(wall,.62f),160);
   float dw=std::min(w-.7f,2.7f),dx=x0+.35f+(w-.7f-dw)*r.f(); v2 o{.07f,.07f}; f.m->quad(f.at(dx,y+.15f,-D+.05f),f.at(dx+dw,y+.15f,-D+.05f),f.at(dx+dw,y+2.3f,-D+.05f),f.at(dx,y+2.3f,-D+.05f),M_WINDOW,rgb(190,196,198),o,{o.x+dw,o.y+2.15f}); f.q(dx+dw*.38f,y+.15f,dx+dw*.42f,y+2.3f,-D+.08f,M_PLASTER,rgb(206,200,188));
-  // parapet with chamfered corners
   f.q(x0-.02f,y-.18f,x1+.02f,y+.98f,.16f,M_PANEL,par); f.hz(x0,x1,y+.98f,0,.16f,true,M_CONCRETE,shade(par,.86f)); f.q(x0,y-.18f,x1,y-.02f,.165f,M_CONCRETE,shade(par,.66f)); f.hz(x0,x1,y-.18f,0,.16f,false,M_CONCRETE,shade(par,.6f));
   int k=r.i(14); if(k<4)ktDish(f,x0+.6f+(w-1.2f)*r.f(),y+1.45f,.3f,r);
   else if(k==4||k==5){ for(int i=0;i<4;i++){ static const uint32_t cc[6]={rgb(170,172,180),rgb(120,72,70),rgb(82,94,118),rgb(196,188,170),rgb(92,110,92),rgb(150,130,140)}; float a=x0+.4f+i*.62f; if(a+.5f<x1)f.q(a,y+1.02f+.2f*r.f(),a+.5f,y+1.85f,-.12f,M_FABRIC,cc[r.i(6)]); } f.bx((x0+x1)*.5f,y+1.87f,-.12f,w*.5f,.012f,.012f,M_METAL,ktIron); }
@@ -82,7 +78,7 @@ static void ktTower(const KtC&c,const Bld&b,const KtB&K){ Mesh&m=*c.m; const flo
   bool mid=&K==&ktB[1]; 
   if(c.in(ce)){ ktCap(m,b.p,n,top,true,M_ROOF_BITUMEN,rgb(170,166,160)); if(mid)ktCap(m,b.p,n,y0,false,M_CONCRETE,rgb(120,118,114));
     if(!c.lod&&!low)for(int i=0;i<5;i++){ v2 q=lerp(b.p[(i*n)/5],ce,.45f); if(mapGround(q.x,q.y,0)<-1)continue; m.box(kt3(q,top+1.3f),{2.2f,1.3f,1.8f},i*.4f,M_PLASTER_WORN,ktWhite); m.tube(kt3(q,top+2.6f),kt3(q,top+5.5f),.04f,4,M_METAL,ktIron); m.box(kt3(q,top+5),{.7f,.02f,.02f},i,M_METAL,ktIron); } }
-  for(int e=0;e<n;e++){ v2 a=b.p[e],z=b.p[(e+1)%n]; float L=len(z-a); if(L<.08f)continue; v2 md=lerp(a,z,.5f); KtF F=ktFr(m,a,z); v2 tc=ktQ(0,0)-md; bool back=K.floors==11||dot(v2{F.n.x,F.n.z},tc)<.12f*len(tc);   // courtyard sides get the light version
+  for(int e=0;e<n;e++){ v2 a=b.p[e],z=b.p[(e+1)%n]; float L=len(z-a); if(L<.08f)continue; v2 md=lerp(a,z,.5f); KtF F=ktFr(m,a,z); v2 tc=ktQ(0,0)-md; bool back=K.floors==11||dot(v2{F.n.x,F.n.z},tc)<.12f*len(tc);
     if(c.lod){ if(!c.in(md))continue; F.q(0,y0,L,top,0,M_PLASTER,wall); if(L>4)for(int i=0;i<(low?2:K.floors);i++)F.q(.3f,y0+i*fh+1.1f,L-.3f,y0+i*fh+2.5f,.12f,M_WINDOW,rgb(130,134,136)); continue; }
     if(L<2.f){ if(!c.in(md))continue; F.q(0,mid?y0:0,L,top+.5f,0,M_PLASTER_WORN,low?ktConc:e&1?acc:shade(wall,.96f)); continue; }
     int k=std::max(1,(int)lrintf(L/(low?4.6f:4.1f))); float bw=L/k;
@@ -93,10 +89,9 @@ static void ktTower(const KtC&c,const Bld&b,const KtB&K){ Mesh&m=*c.m; const flo
         f.q(0,3.95f,bw,4.35f,.3f,M_CONCRETE,ktConc); f.hz(0,bw,4.35f,0,.3f,true,M_CONCRETE,ktConc); f.hz(0,bw,3.95f,0,.3f,false,M_CONCRETE,shade(ktConc,.6f));
         KtF g=f; if(r.i(5)==0){ g.q(0,4.35f,bw,7.2f,0,M_PLASTER_WORN,ktOchre); ktGraf(g,bw*.5f,5.6f,.03f,.7f,r); } else ktWin(g,0,bw,4.35f,2.85f,r,r.i(4)?ktOchre:rgb(188,180,164),rgb(108,122,128),true);
         f.o=f.o+f.n*.45f; f.q(0,7.1f,bw,9.95f,0,M_CONCRETE,rgb(178,174,166)); f.hz(0,bw,7.1f,-.45f,0,false,M_CONCRETE,rgb(110,108,104)); f.hz(0,bw,9.95f,-.45f,0,true,M_CONCRETE,rgb(150,146,140)); f.bx(bw*.5f,9.98f,-.2f,bw*.5f,.05f,.3f,M_METAL,rgb(130,130,126)); f.bx(0,8.5f,0,.04f,1.42f,.03f,M_CONCRETE,rgb(120,118,112));
-        for(int s=0;s<3;s++){float x=bw*r.f();f.q(x,9.9f-1.6f*r.f()-.4f,x+.12f+.2f*r.f(),9.9f,.012f,M_CONCRETE,rgb(118,114,106));}   // rain streaks
+        for(int s=0;s<3;s++){float x=bw*r.f();f.q(x,9.9f-1.6f*r.f()-.4f,x+.12f+.2f*r.f(),9.9f,.012f,M_CONCRETE,rgb(118,114,106));}
         if(r.i(3))ktGraf(f,bw*.5f,8.2f+r.f()*.4f,.03f,.75f+.35f*r.f(),r); if(r.i(3)==0)ktGraf(f,bw*r.f(),7.7f,.035f,.4f,r);
         f.bx(bw*.5f,10.9f,-.3f,bw*.5f,.03f,.03f,M_METAL,ktIron); f.bx(0,10.4f,-.3f,.03f,.5f,.03f,M_METAL,ktIron); continue; }
-      // ground floor / plinth under the slab
       if(!mid||fabsf(dot(bc-v2{-139.6f,-67.f},norm(v2{59,25})))>9.f){ if(L>6)ktShopfront(f,0,bw,3.95f,sd,false); else f.q(0,0,bw,3.95f,0,M_TILES,rgb(140,136,128)); f.q(0,3.95f,bw,4.4f,.1f,M_CONCRETE,ktConc); if(y0>5){ ktWin(f,0,bw,4.4f,2.85f,r,ktConc,rgb(98,104,106),true); f.q(0,7.25f,bw,y0,.1f,M_CONCRETE,ktConc); if(r.i(3)==0)ktGraf(f,bw*.5f,5.f,.05f,.5f,r);} }
       else { f.q(0,y0-1.3f,bw,y0,.12f,M_CONCRETE,ktConc); f.hz(0,bw,y0-1.3f,-.6f,.12f,false,M_CONCRETE,shade(ktConc,.6f)); }
       bool log=bw>3&&(nk?(e+i)%3!=1:((e*3+i)%5==1||(e*3+i)%5==2||(e*3+i)%5==4)); int cut=nk?(int)(hash2(e,i/2)%4==0):0;
@@ -107,7 +102,6 @@ static void ktGallery(const KtC&c){ static const v2 p[]={{-218,-44},{-186.6f,-55
   for(int i=0;i<8;i++){ v2 md=lerp(p[i],p[i+1],.5f); if(!c.in(md))continue; float L=len(p[i+1]-p[i]); KtF f=ktFr(m,p[i],p[i+1]); f.bx(L*.5f,4.25f,-1.9f,L*.5f+.3f,.25f,2.1f,M_CONCRETE,ktConc); if(c.lod)continue;
     f.bx(L*.5f,4.55f,.25f,L*.5f+.3f,.6f,.1f,M_PANEL,rgb(186,184,176)); f.bx(L*.5f,6.f,.2f,L*.5f,.035f,.035f,M_METAL,ktIron); f.bx(L*.5f,5.6f,.2f,L*.5f,.02f,.02f,M_METAL,ktIron); int n=(int)(L/1.5f); for(int k=0;k<=n;k++)f.bx(L*k/std::max(1,n),5.55f,.2f,.025f,.45f,.025f,M_METAL,ktIron);
     bool br=i==3||i==4||i==5; if(!br)for(int k=0;k<=(int)(L/5.5f);k++){ float x=std::min(L-.3f,.3f+k*5.5f); f.bx(x,2,-.4f,.22f,2,.22f,M_CONCRETE,rgb(150,146,140)); v3 q=f.at(x,0,-.4f); mapSolid({q.x,q.z},{.22f,.22f},f.yaw,0,4,M_CONCRETE); Rng r{hash2(i,k)}; f.sign(x,1.6f,-.16f,.22f,.3f,r.i(32)); } }
-  // lettering across the passage (Adalbertstrasse)
   v2 A{-152.6f,-68.6f},B{-121,-54.8f}; if(c.in(lerp(A,B,.5f))&&!c.lod){ KtF f=ktFr(m,A,B); float L=len(B-A); f.bx(L*.5f,5.f,.45f,L*.42f,.62f,.06f,M_PANEL,rgb(200,198,190)); ktTxt(f,L*.5f,5.f,.54f,.82f,rgb(40,92,62),"KREUZBERG MERKEZI",L*.7f); textMesh(m,f.at(L*.5f,7.15f,.55f),f.n,1.75f,rgb(255,206,96),"ZENTRUM KREUZBERG",M_EMISSIVE,L*.8f); for(int k=0;k<=8;k++)f.bx(L*(.1f+.1f*k),6.9f,.42f,.04f,1.2f,.04f,M_METAL,ktIron); f.bx(L*.5f,6.2f,.42f,L*.41f,.04f,.04f,M_METAL,ktIron); f.bx(L*.5f,8.05f,.42f,L*.41f,.04f,.04f,M_METAL,ktIron); for(int k=0;k<3;k++)rdLightStatic(f.at(L*(.22f+.28f*k),6.4f,2.6f),v3{1,.8f,.45f}*4.f,12,LK_SHOP); for(int k=0;k<4;k++)f.bx(L*(.2f+.2f*k),3.92f,-1.9f,.7f,.05f,.08f,M_EMISSIVE,rgb(210,230,235)); rdLightStatic(f.at(L*.5f,3.4f,-2.f),v3{.7f,.9f,.9f}*5.f,15,LK_LAMP);
     for(int s=-1;s<=1;s+=2){ v3 q=f.at(L*.5f+s*L*.39f,5.f,.53f); uint32_t k=m.vert(q+f.d*(s*.7f),f.n,M_FLAT,ktYel,{0,0}); m.vert(q+v3{0,.45f,0},f.n,M_FLAT,ktYel,{0,0}); m.vert(q-v3{0,.45f,0},f.n,M_FLAT,ktYel,{0,0}); m.tri(k,k+1,k+2);m.tri(k,k+2,k+1); }
     textMesh(m,f.at(L*.86f,6.6f,.6f),f.n,.6f,rgb(255,96,70),"CAFE KOTTI",M_EMISSIVE,5); } }
@@ -117,17 +111,15 @@ static void ktViaduct(const KtC&c,const KtSt&S){ Mesh&m=*c.m; const int N=S.N; c
   for(int i=0;i<N;i++){ float x0=ktX0+dx*i,x1=x0+dx,xm=(x0+x1)*.5f; if(!c.in(ktQ(xm,(ktZA(xm)+ktZB(xm))*.5f)))continue; bool hall=xm>ktH0&&xm<ktH1; float ex=hall?S.ex:1.75f; v2 a0=ktQ(x0,ktZA(x0)-ex),a1=ktQ(x1,ktZA(x1)-ex),b0=ktQ(x0,ktZB(x0)+ex),b1=ktQ(x1,ktZB(x1)+ex);
     m.quad(kt3(b0,ktDk),kt3(b1,ktDk),kt3(a1,ktDk),kt3(a0,ktDk),M_GRAVEL,rgb(150,142,132),{0,0},{dx,10}); m.quad(kt3(a0,ktDk-.35f),kt3(a1,ktDk-.35f),kt3(b1,ktDk-.35f),kt3(b0,ktDk-.35f),M_METAL,shade(ktSteel,.62f),{0,0},{dx,10},170);
     if(c.lod){ beam(a0,a1,4.8f,.7f,.15f,M_METAL,ktSteel);beam(b0,b1,4.8f,.7f,.15f,M_METAL,ktSteel); if(hall){beam(a0,a1,7.5f,2,.1f,M_CARGLASS,rgb(150,160,160));beam(b0,b1,7.5f,2,.1f,M_CARGLASS,rgb(150,160,160)); m.quad(kt3(b0,9.5f),kt3(b1,9.5f),kt3(lerp(a1,b1,.5f),12),kt3(lerp(a0,b0,.5f),12),M_METAL,rgb(140,146,142),{0,0},{4,8}); m.quad(kt3(a1,9.5f),kt3(a0,9.5f),kt3(lerp(a0,b0,.5f),12),kt3(lerp(a1,b1,.5f),12),M_METAL,rgb(140,146,142),{0,0},{4,8}); } continue; }
-    // plate girders: web, flanges, stiffeners, rivet lines
     for(int s=0;s<2;s++){ KtF f=s?ktFr(m,b0,b1):ktFr(m,a1,a0); float L=s?len(b1-b0):len(a1-a0); f.bx(L*.5f,4.75f,-.08f,L*.5f,.72f,.05f,M_METAL,rgb(122,134,122)); f.bx(L*.5f,5.47f,0,L*.5f,.05f,.24f,M_METAL,shade(ktSteel,.9f)); f.bx(L*.5f,4.03f,0,L*.5f,.05f,.24f,M_METAL,shade(ktSteel,.85f));
       for(int k=0;k<3;k++){ float x=L*(k+.5f)/3; f.bx(x,4.75f,.03f,.035f,.68f,.1f,M_METAL,shade(ktSteel,.88f)); }
       for(int k=0;k<5;k++){ f.q(L*(k+.5f)/8,5.34f,L*(k+.5f)/8+.04f,5.38f,-.02f,M_METAL,shade(ktSteel,1.25f)); f.q(L*(k+.5f)/8,4.12f,L*(k+.5f)/8+.04f,4.16f,-.02f,M_METAL,shade(ktSteel,1.25f)); }
       f.q(L*.3f,4.1f,L*.3f+.3f,5.4f,-.022f,M_METAL,rgb(112,88,68)); 
       if(!hall){ f.bx(L*.5f,6.55f,0,L*.5f,.03f,.03f,M_METAL,ktSteel); f.bx(L*.5f,6.1f,0,L*.5f,.02f,.02f,M_METAL,ktSteel); for(int k=0;k<4;k++)f.bx(L*k/4,6.f,0,.03f,.55f,.03f,M_METAL,ktSteel); } }
-    for(int k=0;k<2;k++){ float x=x0+dx*(k+.5f)/2; v2 p=ktQ(x,ktZA(x)-ex),q=ktQ(x,ktZB(x)+ex); beam(p,q,4.85f,.28f,.07f,M_METAL,shade(ktSteel,.7f)); }   // cross girders
+    for(int k=0;k<2;k++){ float x=x0+dx*(k+.5f)/2; v2 p=ktQ(x,ktZA(x)-ex),q=ktQ(x,ktZB(x)+ex); beam(p,q,4.85f,.28f,.07f,M_METAL,shade(ktSteel,.7f)); }
     for(int s=0;s<2;s++){ auto Z=[&](float x){return s?ktZB(x):ktZA(x);}; for(int g=-1;g<=1;g+=2)beam(ktQ(x0,Z(x0)+.72f*g),ktQ(x1,Z(x1)+.72f*g),ktDk+.2f,.07f,.035f,M_METAL,rgb(150,140,130)); for(int k=0;k<(hall?0:6);k++){float x=x0+dx*(k+.5f)/6; m.box(kt3(ktQ(x,Z(x)),ktDk+.07f),{.12f,.07f,1.2f},0,M_WOOD,rgb(100,88,78));} }
     if(i%3==1){ v2 mm=ktQ(xm,(ktZA(xm)+ktZB(xm))*.5f); for(int g=-1;g<=1;g+=2)m.box(kt3(mm+v2{0,2.4f*g},4.35f),{.75f,.04f,.05f},0,M_EMISSIVE,rgb(214,232,236)); if(i%6==1)rdLightStatic(kt3(mm,3.7f),v3{.72f,.92f,.86f}*4.5f,13,LK_LAMP); }
     if(!hall)continue;
-    // island platform and hall
     for(int s=0;s<(K?1:2);s++){ v2 p0,p1,q0,q1; if(K){p0=ktQ(x0,ktZA(x0)+1.7f);p1=ktQ(x1,ktZA(x1)+1.7f);q0=ktQ(x0,ktZB(x0)-1.7f);q1=ktQ(x1,ktZB(x1)-1.7f);} else if(!s){p0=a0;p1=a1;q0=ktQ(x0,ktZA(x0)-1.6f);q1=ktQ(x1,ktZA(x1)-1.6f);} else {p0=ktQ(x0,ktZB(x0)+1.6f);p1=ktQ(x1,ktZB(x1)+1.6f);q0=b0;q1=b1;}
       float y=ktDk+.95f; m.quad(kt3(q0,y),kt3(q1,y),kt3(p1,y),kt3(p0,y),M_SLABS,rgb(180,176,168),{0,0},{dx,6}); m.quad(kt3(q0,ktDk),kt3(q1,ktDk),kt3(q1,y),kt3(q0,y),M_TILES,rgb(170,166,156),{0,0},{dx,1}); m.quad(kt3(p1,ktDk),kt3(p0,ktDk),kt3(p0,y),kt3(p1,y),M_TILES,rgb(170,166,156),{0,0},{dx,1});
       v2 mm=(p0+p1+q0+q1)*.25f; m.box(kt3(mm,9.9f),{1.1f,.05f,.09f},0,M_EMISSIVE,rgb(255,238,206)); if(i%2==0)rdLightStatic(kt3(mm,9.5f),v3{1.f,.86f,.62f}*9.f,16,LK_ALWAYS); if(i%4==1){ m.box(kt3(mm,y+.45f),{.9f,.05f,.25f},0,M_WOOD,rgb(120,96,70)); m.box(kt3(mm,y+.2f),{.7f,.2f,.06f},0,M_METAL,ktIron); m.tube(kt3(mm,y),kt3(mm,10.6f),.09f,6,M_METAL,ktSteelD); } }
@@ -139,14 +131,11 @@ static void ktViaduct(const KtC&c,const KtSt&S){ Mesh&m=*c.m; const int N=S.N; c
       f.q(0,6.86f,L*.5f,8.05f,-.02f,M_CARGLASS,rgb(120,134,138)); 
       if(i==9||i==17||(K&&i==26)){ f.bx(L*.5f,4.75f,.3f,3.3f,.5f,.06f,M_FLAT,ktBlue); textMesh(m,f.at(L*.5f,4.75f,.38f),f.n,.62f,rgb(240,240,236),nm,M_EMISSIVE,6.1f); f.sign(L*.5f-4.1f,4.75f,.36f,.55f,.55f,39); } } 
   }
-  // gable ends of the hall
   for(int e=0;e<2;e++){ float x=e?S.h1-.5f:S.h0+.5f; v2 a=ktQ(x,ktZA(x)-S.ex),b=ktQ(x,ktZB(x)+S.ex); if(!c.in(lerp(a,b,.5f))||c.lod)continue; KtF f=e?ktFr(m,b,a):ktFr(m,a,b); float L=len(b-a); f.q(0,9.f,L,10.2f,.05f,M_PANEL,rgb(176,174,162)); f.q(L*.1f,10.2f,L*.9f,10.8f,.05f,M_PANEL,rgb(168,166,154)); f.q(L*.27f,10.8f,L*.73f,12.1f,.05f,M_CARGLASS,rgb(176,190,192)); f.bx(L*.5f,9.6f,.14f,3.6f,.5f,.06f,M_FLAT,ktBlue); textMesh(m,f.at(L*.5f,9.6f,.22f),f.n,.62f,rgb(240,240,236),nm,M_EMISSIVE,6.4f); for(int k=0;k<=8;k++)f.bx(L*(.27f+.46f*k/8),11.4f,.08f,.04f,.65f,.05f,M_METAL,ktSteelD); }
   if(c.lod)return;
-  // paired riveted columns with stone bases and brackets
   static const float cx[]={-80,-66,-53,-40,-21,-9,3,14.5f,32,44,55,69,82}; for(int ci=0;ci<(K?13:10);ci++)for(int s=0;s<2;s++){ float x=K?cx[ci]:S.x0+4+ci*12.4f; v2 p=ktQ(x,s?ktZB(x)+1.2f:ktZA(x)-1.2f); if(!c.in(p))continue; v2 d=norm(ktQ(x+2,s?ktZB(x+2):ktZA(x+2))-ktQ(x-2,s?ktZB(x-2):ktZA(x-2))); KtF f=ktFr(m,p,p+d);
       for(int k=-1;k<=1;k+=2){ f.bx(k*.2f,2.1f,0,.03f,1.9f,.24f,M_METAL,ktSteel);  m.quad(f.at(k*.2f,3.f,.05f),f.at(k*1.7f,3.98f,.05f),f.at(k*1.7f,4.f,.05f),f.at(k*.2f,4.f,.05f),M_METAL,ktSteel,{0,0},{1,1}); m.quad(f.at(k*1.7f,3.98f,-.05f),f.at(k*.2f,3.f,-.05f),f.at(k*.2f,4.f,-.05f),f.at(k*1.7f,4.f,-.05f),M_METAL,ktSteel,{0,0},{1,1}); m.tube(f.at(k*.2f,3,0),f.at(k*1.7f,3.98f,0),.07f,5,M_METAL,ktSteel); }
       f.bx(0,2.1f,0,.2f,1.9f,.03f,M_METAL,shade(ktSteel,.85f)); f.bx(0,.3f,0,.42f,.3f,.42f,M_GRANITE,rgb(150,146,140)); f.bx(0,3.9f,0,.4f,.1f,.34f,M_METAL,shade(ktSteel,.9f)); Rng r{hash2((int)x,s)}; for(int k=0;k<3;k++)f.sign(0,1.1f+k*.55f,.26f,.2f,.26f,k==1?40+r.i(8):r.i(32)); KtF g=ktFr(m,p+d,p); g.o=kt3(p,0); for(int k=0;k<2;k++)g.sign(0,1.2f+k*.6f,.26f,.2f,.28f,k?r.i(32):40+r.i(8)); mapSolid(p,{.3f,.3f},f.yaw,0,4,M_METAL); }
-  // stairs from the hall down to the island, both sides
   for(int s=0;s<2;s++){ const float W=S.ex+1.6f; float xs=K?(s?12.f:-18.f):(s?S.h1-20:S.h0+14),dir=s?-1.f:1.f; if(!c.in(ktQ(xs,s?ktZB(xs)+W:ktZA(xs)-W)))continue; for(int k=0;k<26;k++){ float x=xs+dir*k*.42f,z=s?ktZB(x)+W:ktZA(x)-W,y=ktDk+.75f-k*.235f; v2 p=ktQ(x,z); m.box(kt3(p,y-.1f),{.23f,.12f,1.35f},0,M_GRANITE,rgb(158,154,148)); mapSolid(p,{.21f,1.35f},0,0,y+.02f,M_STONE); if(k%5==0)for(int g=-1;g<=1;g+=2){ m.box(kt3(p+v2{0,1.4f*g},y+1.1f),{.05f,1.3f,.05f},0,M_METAL,ktSteelD); } if(k%5==0&&k<25){ v2 e=ktQ(x+dir*2.1f,s?ktZB(x+dir*2.1f)+W:ktZA(x+dir*2.1f)-W); for(int g=-1;g<=1;g+=2){ v2 o{0,1.4f*g}; for(int h=0;h<3;h++)m.tube(kt3(p+o,y+.3f+h*.35f),kt3(e+o,y-1.175f+.3f+h*.35f),.03f,3,M_METAL,ktSteelD); if(g==1)mapRail(kt3(p+o,y+1),kt3(e+o,y-.175f)); } v3 A=kt3(p+v2{0,1.6f},y+2.4f),B=kt3(e+v2{0,1.6f},y+1.225f),U{0,0,-3.2f}; if(dir<0)std::swap(A,B); m.quad(A,B,B+U,A+U,M_METAL,rgb(140,146,142),{0,0},{2,3}); m.quad(B,A,A+U,B+U,M_METAL,rgb(110,114,112),{0,0},{2,3}); } } } }
 
 static void ktBike(Mesh&m,v2 p,float yaw,uint32_t col){ v3 o=kt3(p,.12f),d=yawFwd(yaw),n=yawRight(yaw),u{0,1,0}; for(int w=-1;w<=1;w+=2){ v3 c=o+d*(.52f*w)+u*.34f; uint32_t k=(uint32_t)m.v.size(); for(int i=0;i<=8;i++){float t=2*PI*i/8;v3 e=d*cosf(t)+u*sinf(t);m.vert(c+e*.34f,n,M_RUBBER,ktDark,{0,0});m.vert(c+e*.295f,n,M_RUBBER,ktDark,{0,0});} for(int i=0;i<8;i++){uint32_t q=k+i*2;m.tri(q,q+2,q+3);m.tri(q,q+3,q+1);m.tri(q,q+3,q+2);m.tri(q,q+1,q+3);} }
@@ -157,20 +146,15 @@ static void ktStall(Mesh&m,v2 p,v2 d,int seed){ Rng r{(uint32_t)seed*977u+5}; Kt
 static void ktRailing(Mesh&m,v2 a,v2 b){ float L=len(b-a); int n=std::max(1,(int)(L/1.6f)); for(int i=0;i<=n;i++)m.cyl(kt3(lerp(a,b,(float)i/n),.1f),.03f,.03f,.95f,5,M_METAL,ktSteelD,false); m.tube(kt3(a,1.05f),kt3(b,1.05f),.032f,5,M_METAL,ktSteelD); m.tube(kt3(a,.6f),kt3(b,.6f),.022f,4,M_METAL,ktSteelD); mapRail(kt3(a,1.08f),kt3(b,1.08f)); }
 
 static void ktPlaza(const KtC&c){ if(c.lod)return; Mesh&m=*c.m; auto at=[&](float x,float z,v2&p){p=ktQ(x,z);return c.in(p);}; v2 p;
-  // stalls and kiosks under the viaduct
   for(int i=0;i<7;i++){ float x=-18+i*5.4f,z=(ktZA(x)+ktZB(x))*.5f+(i&1?1.6f:-1.6f); if(at(x,z,p))ktStall(m,p,norm(ktQ(x+1,z-.07f)-p),i); }
   for(int i=0;i<3;i++){ static const float kx[3]={-46,40,50}; float x=kx[i],z=(ktZA(x)+ktZB(x))*.5f; if(!at(x,z,p))continue; v2 d=norm(v2{1,-.1f}),n{-d.y,d.x}; m.box(kt3(p,1.45f),{2.9f,1.35f,1.5f},ktYaw(d),M_PANEL,rgb(126,130,124)); m.box(kt3(p,2.95f),{3.3f,.12f,1.95f},ktYaw(d),M_METAL,rgb(96,98,96)); for(int s=-1;s<=1;s+=2){ v2 a=p-d*(2.8f*s)+n*(1.32f*s),b=p+d*(2.8f*s)+n*(1.32f*s); KtF f=ktFr(m,a,b); f.o=f.o+f.n*.2f; ktShopfront(f,.1f,5.5f,2.85f,hash2(i*31+7,s),true);} mapSolid(p,{2.9f,1.5f},ktYaw(d),0,3,M_METAL); }
-  // bike racks
   for(int row=0;row<4;row++){ static const float rx[4]={-22,-20,1,-64},rz[4]={14.5f,-10.5f,14.f,16.f}; for(int i=0;i<12;i++){ float x=rx[row]+i*1.f,z=rz[row]-(row<3?x*.06f:0); if(!at(x,z,p))continue; Rng r{hash2(row*50+i,3)}; if(i%2==0){ v3 a=kt3(p+v2{.4f,-.35f},.1f),b=kt3(p+v2{.4f,.35f},.1f),u{0,.8f,0}; m.tube(a,a+u,.025f,4,M_CHROME,rgb(150,150,150));m.tube(b,b+u,.025f,4,M_CHROME,rgb(150,150,150));m.tube(a+u,b+u,.025f,4,M_CHROME,rgb(150,150,150)); } static const uint32_t bc[7]={rgb(40,42,44),rgb(86,94,104),rgb(118,52,46),rgb(52,74,66),rgb(168,166,158),rgb(46,58,86),rgb(134,114,70)}; if(r.i(4))ktBike(m,p,r.r(-.16f,.16f)+(r.i(2)?PI:0),bc[r.i(7)]); } }
-  // planted beds in the island: kerb, soil, shrubs, railings
   static const float bed[4][4]={{-16,-17,9,3.2f},{6,-19,6,3.2f},{4,17.5f,8,2.2f},{-17,17.5f,3.5f,1.8f}}; for(auto&b:bed){ if(!at(b[0],b[1],p))continue; m.box(kt3(p,.22f),{b[2],.16f,b[3]},.06f,M_GRANITE,rgb(150,146,140)); m.box(kt3(p,.3f),{b[2]-.2f,.14f,b[3]-.2f},.06f,M_GRASS,rgb(170,160,130)); Rng r{hash2((int)b[0],7)}; for(int i=0;i<26;i++){ v2 q=p+v2{r.r(-1,1)*(b[2]-.7f),r.r(-1,1)*(b[3]-.6f)}; float s=r.r(.5f,.95f); v2 a,e; leafUV(i%4==0?2:3,a,e); for(int k=0;k<3;k++){ float y=k*PI/3+i; v3 d=yawRight(y)*s,u{0,s*1.5f,0},o=kt3(q,.35f); uint32_t g=rgb(170,176,150); m.quad(o-d,o+d,o+d+u,o-d+u,M_LEAF,g,a,e); m.quad(o+d,o-d,o-d+u,o+d+u,M_LEAF,g,a,e); } }
     v2 h{b[2]+.25f,b[3]+.25f}; ktRailing(m,p+v2{-h.x,-h.y},p+v2{h.x,-h.y}); ktRailing(m,p+v2{-h.x,h.y},p+v2{h.x,h.y}); mapSolid(p,{b[2],b[3]},.06f,0,.42f,M_GRANITE); }
-  // Litfass columns, poster stands, bins, bollards, pigeons
   static const v2 lf[3]={{-25,-14},{14,20},{-50,28}}; for(auto&q:lf)if(at(q.x,q.y,p)){ m.cyl(kt3(p,.1f),.72f,.72f,.3f,14,M_GRANITE,rgb(140,136,130)); m.cyl(kt3(p,.4f),.62f,.62f,2.6f,14,M_PLASTER_WORN,rgb(190,184,170)); m.cyl(kt3(p,3),.74f,.6f,.28f,14,M_METAL,ktSteelD); for(int k=0;k<7;k++){ float a=k*.9f; v2 d{cosf(a),sinf(a)}; KtF f=ktFr(m,p,p+d); f.o=kt3(p,0); f.sign(0,1.1f+(k&1)*1.1f,.66f,.3f,.48f,40+k%8); } mapSolid(p,{.6f,.6f},0,0,3.2f,M_PLASTER); }
   static const v2 cl[4]={{-40,24},{38,20},{-27,-28},{25,-27}}; for(auto&q:cl)if(at(q.x,q.y,p)){ float y=q.x*.02f; m.box(kt3(p,1.6f),{.75f,1.1f,.11f},y,M_METAL,ktIron); m.box(kt3(p,.3f),{.12f,.3f,.08f},y,M_METAL,ktIron); for(int s=0;s<2;s++){ v2 d{cosf(y)*(s?1.f:-1.f),sinf(y)*(s?1.f:-1.f)}; KtF f=ktFr(m,p,p+d); f.o=kt3(p,0); f.sign(0,1.6f,.13f,.64f,.98f,40+(int)(fabsf(q.x)+s*3)%8); } mapSolid(p,{.75f,.12f},y,0,2.7f,M_METAL); }
   for(int i=0;i<24;i++){ float t=2*PI*i/24; if(fabsf(sinf(t))<.45f)continue; float x=-3+24.5f*cosf(t),z=-5+22.f*sinf(t)*1.02f; if(!at(x,z,p))continue; v2 pr[6]={{.07f,0},{.06f,.1f},{.05f,.78f},{.07f,.8f},{.06f,.9f},{0,.98f}}; m.lathe(kt3(p,.1f),pr,6,6,M_METAL,ktDark); }
   Rng r{4711}; for(int i=0;i<20;i++){ float x=r.r(-24,18),z=r.r(-14,22),y=r.r(0,6.2f); if(!at(x,z,p))continue; uint32_t g=shade(rgb(104,108,116),r.r(.7f,1.3f)); v3 o=kt3(p,.24f); v3 d=yawFwd(y); m.box(o,{.055f,.05f,.12f},y,M_FLAT,g); m.box(o+d*.12f+v3{0,.08f,0},{.028f,.05f,.03f},y,M_FLAT,rgb(70,84,82)); m.box(o-d*.16f,{.03f,.015f,.07f},y,M_FLAT,rgb(60,62,66)); }
-  // zebra bars, Ampelmann signals at the four crossings
   static const float cr[4][3]={{-30,-20,.9f},{24,-20,-.8f},{-24,18,-.5f},{19,17,.7f}}; for(auto&q:cr){ if(!at(q[0],q[1],p))continue; v3 d=yawRight(q[2]),f=yawFwd(q[2]); for(int s=-1;s<=1;s+=2){ v3 o=kt3(p,.12f)+f*(5.6f*s)+d*2.6f; m.cyl(o,.06f,.05f,3.2f,6,M_METAL,ktIron); m.box(o+v3{0,2.55f,0}-f*(.02f*s),{.16f,.3f,.13f},q[2],M_METAL,ktDark); KtF g=ktFr(m,{o.x,o.z},{o.x-d.x*s*-1.f,o.z-d.z*s*-1.f}); if(dot(g.n,f*(float)-s)<0){g=ktFr(m,{o.x,o.z},{o.x-d.x*s,o.z-d.z*s});} g.sign(0,2.69f,.15f,.12f,.12f,50); g.sign(0,2.41f,.15f,.12f,.12f,51); mapSolid({o.x,o.z},{.08f,.08f},0,0,3,M_METAL); } } }
 
 void kottiTile(Mesh&m,v2 lo,v2 hi,v3,int lod){ if(gMapId!=1||ktMap!=1)return; if(hi.x<-420||lo.x>640||hi.y<-140||lo.y>200)return; KtC c{&m,lo,hi,lod}; size_t t0=m.i.size();

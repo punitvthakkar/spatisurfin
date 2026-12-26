@@ -1,19 +1,17 @@
-// ==== audio: a small Berlin made of oscillators. Everything is synthesised; the callback only reads atomics and a one-shot ring, never locks, never allocates ====
 int gRadio=0; const char*auRadioName(int i){ static const char*n[6]={"Radio aus","Funkhaus Tief 96,3 · Dub","Spree Lounge 98,8 · Jazz","Radio Gerade Aus 101,1 · Motorik","Nachtklavier 104,7","Café Akkordeon 89,2"}; return n[std::clamp(i,0,5)]; }
 enum AuP{AP_MASTER,AP_VEH,AP_RPM,AP_LOAD,AP_SLIP,AP_SURF,AP_SPEED,AP_SKATE,AP_GROUND,AP_INCAR,AP_WIND,AP_TRAFFIC,AP_RAIN,AP_WET,AP_SNOWC,AP_LEAF,AP_WWIND,AP_REVW,AP_REVT,AP_RADIO,AP_SCORE,AP_SHOP,AP_OUT,AP_BDAWN,AP_BBLACK,AP_BNIGHT,AP_BSWIFT,AP_BCROW,AP_CRICKET,AP_SBAHN,AP_N};
 static std::atomic<float> auT[AP_N]; static std::atomic<int> auKind{-2},auSta{0}; static std::atomic<uint32_t> auW{0},auR{0};
 struct AuShot{int t;float vol,pan,lp,p;}; static AuShot auRing[64];
 struct AuSlot{ std::atomic<float> g{0},pan{0},lp{1},dop{1},par{0},dist{0}; }; static AuSlot auSl[AM_COUNT*4];
-static inline float auSin(float p){ p-=floorf(p); float x=p*2-1,y=4*x*(1-fabsf(x)); return -(y*(.775f+.225f*fabsf(y))); }   // p in turns
+static inline float auSin(float p){ p-=floorf(p); float x=p*2-1,y=4*x*(1-fabsf(x)); return -(y*(.775f+.225f*fabsf(y))); }
 static inline float auNoise(uint32_t&s){ s^=s<<13;s^=s>>17;s^=s<<5; return (int32_t)s*(1.f/2147483648.f); }
 static inline float auRnd(uint32_t&s){ return auNoise(s)*.5f+.5f; }
 static inline float auHz(float m){return 440*exp2f((m-69)/12.f);}
-static inline float auG(float hz){ float x=PI*std::min(hz,15000.f)/48000; return x*(1+x*x*(.3333f+x*x*.1333f)); }   // tan()
+static inline float auG(float hz){ float x=PI*std::min(hz,15000.f)/48000; return x*(1+x*x*(.3333f+x*x*.1333f)); }
 static inline float auSaw(float&p,float d){ p+=d; if(p>=1)p-=1; float y=2*p-1; if(p<d){float t=p/d;y-=t+t-t*t-1;} else if(p>1-d){float t=(p-1)/d;y-=t*t+t+t+1;} return y; }
 struct AuF{ float a=0,b=0,bp=0,hp=0; inline float lp(float x,float g,float k){ float v3_=x-b,a1=1/(1+g*(g+k)),v1=a1*(a+g*v3_),v2_=b+g*v1; a=2*v1-a;b=2*v2_-b; bp=v1*k;hp=x-k*v1-v2_; return v2_; } inline float band(float x,float g,float k){lp(x,g,k);return bp;} };
 static const float auDt=1/48000.f;
 
-// ---- the little orchestra: note voices + a step sequencer per style ----
 enum AuIns{IN_KICK,IN_BRUSH,IN_SNARE,IN_HAT,IN_SUB,IN_STAB,IN_RHODES,IN_PIANO,IN_ACC,IN_PLUCK,IN_CELLO,IN_ORGAN,IN_PAD,IN_LEAD};
 struct AuNv{ int ty=-1; float f=0,t=0,a=0,d=0,p[3]={0,0,0}; AuF fl; };
 struct AuMu{ int style=0,step=0; float clk=0; uint32_t ns=0; AuNv v[18]; float*dl=nullptr; int di=0,dn=1; float dlp=0,cr=0; int mel=0,wait=0,deg=0;
@@ -36,7 +34,6 @@ static float auNote(AuNv&n,uint32_t&ns,float cut){ float t=n.t,x=0,f=n.f*auDt; n
   return x*n.a; }
 static const int8_t auWz[48]={76,0,81, 80,81,83, 84,0,81, 76,0,0, 77,0,81, 79,77,76, 74,0,71, 76,0,0, 72,76,81, 79,0,76, 77,81,84, 81,0,0, 74,77,81, 76,0,72, 71,74,68, 69,0,0};
 static const int8_t auWc[16][4]={{45,57,60,64},{40,56,59,62},{45,57,60,64},{45,57,60,64},{38,57,62,65},{38,57,62,65},{40,56,59,62},{40,56,59,62},{45,57,60,64},{36,55,60,64},{41,57,60,65},{41,57,60,65},{38,57,62,65},{45,57,60,64},{40,56,59,62},{45,57,60,64}};
-// O Tannenbaum (traditional), pairs of midi note, length in 16ths
 static const int8_t auTb[][2]={{60,4},{65,3},{65,1},{65,6},{67,2},{69,3},{69,1},{69,6},{69,2},{67,2},{69,2},{70,4},{64,4},{67,4},{65,4},{72,2},{72,2},{69,2},{74,6},{72,2},{72,2},{70,2},{70,6},{70,2},{70,2},{67,2},{72,6},{70,2},{70,2},{69,2},{69,4},{60,4},{65,3},{65,1},{65,6},{67,2},{69,3},{69,1},{69,6},{69,2},{67,2},{69,2},{70,4},{64,4},{67,4},{65,8}};
 static const int8_t auCe[][2]={{50,6},{53,2},{52,4},{45,4},{46,6},{48,2},{50,8},{53,4},{55,4},{57,8},{55,3},{53,1},{52,4},{50,4},{49,4},{50,8},{0,4},{58,6},{57,2},{55,4},{53,4},{52,6},{53,2},{45,8},{43,4},{46,4},{50,6},{48,2},{46,4},{45,4},{38,10},{0,6}};
 static void auSeq(AuMu&m){ uint32_t&r=m.ns; int s=m.step++; switch(m.style){
@@ -60,7 +57,6 @@ static float auMus(AuMu&m,float cut){ m.clk-=1; if(m.clk<=0){ float st=48000*60/
   float dry=0,snd=0; for(auto&n:m.v)if(n.ty>=0){ int ty=n.ty; float x=auNote(n,m.ns,cut); dry+=x; if(ty==IN_STAB||ty==IN_LEAD||ty==IN_PIANO||ty==IN_PLUCK)snd+=x; }
   if(m.dl){ int L=std::min(m.dn-1,(int)(48000*60/auBpm[m.style]*.75f)); int j=m.di-L; if(j<0)j+=m.dn; float d=m.dl[j]; m.dlp+=(d-m.dlp)*.22f; m.dl[m.di]=snd+m.dlp*(m.style==0?.66f:.35f); if(++m.di>=m.dn)m.di=0; dry+=d*(m.style==0?.55f:.2f); } return dry; }
 
-// ---- one-shots ----
 struct AuV{int t=-1;float a=0,vol=0,p=0,q=0,lp=0,pan=0,cut=1,s=0,par=0;AuF f,g;}; enum{AU_STEP=40,AU_BELLHIT,AU_THUMP,AU_DROP,AU_SHIFT,AU_HISS};
 static float auBellHit(float t,float f){ static const float r[8]={.5f,1,1.19f,1.5f,2,2.51f,2.98f,4.1f},a[8]={.45f,.6f,.5f,.25f,.6f,.22f,.2f,.12f},d[8]={.28f,.42f,.6f,.8f,.9f,1.6f,2.1f,3.4f}; float x=0; for(int k=0;k<8;k++)x+=a[k]*auSin(t*f*r[k]*(1+.0006f*k)+k*.13f)*expf(-t*d[k]); return x*.36f*std::min(1.f,t*500); }
 static bool auVoice(AuV&v,float&out,uint32_t&ns){ float t=v.a,n=auNoise(ns),x=0; v.a+=auDt; float L=.3f;
@@ -90,8 +86,7 @@ static bool auVoice(AuV&v,float&out,uint32_t&ns){ float t=v.a,n=auNoise(ns),x=0;
     default: L=.12f; x=auSin(t*660)*expf(-t*45)*.2f*std::min(1.f,t*400); }
   out=x*v.vol; return t<L; }
 
-// ---- vehicles ----
-struct AuVe{ float idle,top; uint8_t cyl,type; float f1,f2,q,noise,gain,rough; };   // idle/top: firing Hz; type 0 none 1 electric 2 four-stroke 3 two-stroke 4 diesel 5 bicycle
+struct AuVe{ float idle,top; uint8_t cyl,type; float f1,f2,q,noise,gain,rough; };
 static const AuVe auVe[VK_COUNT]={{0,0,1,5,0,0,1,0,.2f,0},{0,0,1,5,0,0,1,0,.2f,0},{70,620,1,1,0,0,1,0,.10f,0},{22,125,1,3,410,1350,.35f,.35f,.34f,.35f},{19,165,2,2,210,820,.5f,.35f,.42f,.4f},{27,140,2,3,265,930,.32f,.45f,.40f,.3f},{27,185,4,2,140,520,.7f,.22f,.36f,.10f},{38,230,6,2,115,430,.8f,.16f,.32f,.06f},{26,150,4,4,125,560,.7f,.35f,.32f,.16f},{40,220,8,2,100,390,.75f,.2f,.36f,.10f},{26,140,4,4,115,610,.65f,.45f,.38f,.2f},{27,95,6,4,82,430,.6f,.5f,.46f,.2f},{27,95,6,4,78,390,.65f,.45f,.42f,.15f},{60,430,1,1,0,0,1,0,.14f,0},{13,48,3,4,88,310,.4f,.35f,.5f,.3f}};
 struct AuEng{ float fp=0,amp=1,e=0,s1=0,ep=0,whine=0,tur=0; int c=0; AuF a,b,in; float hp=0; };
 static float auEngine(AuEng&s,const AuVe&E,float rpm,float load,uint32_t&ns){ float n=auNoise(ns);
@@ -103,7 +98,6 @@ static float auEngine(AuEng&s,const AuVe&E,float rpm,float load,uint32_t&ns){ fl
   y+=s.in.band(n*pulse,auG(700+900*rpm),.6f)*(.12f+.5f*load)*E.noise*2; if(E.type==4){ y+=n*s.e*.22f*(1-.5f*rpm); s.tur+=((rpm*.6f+load*.4f)-s.tur)*.00004f; s.whine+=(1500+4200*s.tur)*auDt; if(s.whine>64)s.whine-=64; y+=(auSin(s.whine)*.03f+n*.03f)*s.tur*(E.cyl==6?1.4f:.7f); }
   return y*(.5f+.32f*rpm+.35f*load); }
 
-// ---- birds ----
 struct AuBird{ int ty=0; float w=1,t=0,L=0,f0=0,f1=0,am=0,a=0,p=0,pan=0; int rep=0,mode=0; };
 static float auBird(AuBird&b,const float*P,uint32_t&ns){ if(b.L<=0){ b.w-=auDt; if(b.w>0)return 0; if(b.rep<=0){ static const int ap[6]={AP_BDAWN,AP_BBLACK,AP_BNIGHT,AP_BSWIFT,AP_BCROW,AP_CRICKET}; int k=(int)(auRnd(ns)*5.99f); if(P[ap[k]]<.02f){b.w=.12f;return 0;} b.ty=k; b.pan=auNoise(ns)*.9f; b.a=P[ap[k]]*(.35f+.65f*auRnd(ns)); b.mode=(int)(auRnd(ns)*2.99f); static const int rn[6]={3,5,7,2,3,14}; b.rep=1+rn[k]/2+(int)(auRnd(ns)*rn[k]); if(k==2&&b.mode==1)b.rep+=8; b.f0=0; }
     b.rep--; b.t=0; float r=auRnd(ns),q=auRnd(ns); switch(b.ty){
@@ -115,7 +109,6 @@ static float auBird(AuBird&b,const float*P,uint32_t&ns){ if(b.L<=0){ b.w-=auDt; 
       default: b.L=.055f;b.f0=4650;b.f1=4600;b.am=0;b.w=b.rep?.028f:.3f+.5f*q;break; } return 0; }
   float u=b.t/b.L; b.t+=auDt; if(b.t>=b.L){b.L=0;} float f=b.f0+(b.f1-b.f0)*(b.ty==0?u*u:u); b.p+=f*auDt; b.p-=floorf(b.p); float e=std::min(1.f,std::min(u*8,(1-u)*5)); float x=auSin(b.p); if(b.ty==4){ x=2*b.p-1; x=x*(.6f+.8f*auNoise(ns))+.4f*auSin(b.p*3); x*=.7f; } else if(b.ty==1)x+=.12f*auSin(b.p*2); if(b.am>0)x*=.5f+.5f*auSin(b.t*b.am); return x*e*b.a; }
 
-// ---- emitters ----
 struct AuEm{ float g=0,pan=0,lpc=1,par=0,pp=0,dop=1,dist=20; float ph=0,ph2=0,t=0,e=0,e2=0,lp1=0,lp2=0,d=0; int n=0; uint32_t ns=1; AuF f[5]; float dl[64]={0}; int di=0; float la=0; float vp[5]={0},vf[5]={0},vt[5]={0},ve[5]={0}; AuF vf1[5],vf2[5]; };
 static float auCrowd(AuEm&e,int nv){ float x=0; for(int k=0;k<nv;k++){ e.vt[k]-=auDt; if(e.vt[k]<0){ float r=auRnd(e.ns); e.vt[k]=.09f+.17f*r; e.ve[k]=auRnd(e.ns)<.24f?0:.5f+.5f*r; if(auRnd(e.ns)<.05f){e.ve[k]=0;e.vt[k]=.6f+r;} e.vf[k]=(k&1?185.f:108.f)*(1+.09f*k)*(.88f+.3f*auRnd(e.ns)); e.vf1[k].hp=0; e.vf2[k].hp=0; e.d=r; } float s=auSaw(e.vp[k],e.vf[k]*auDt)+.25f*auNoise(e.ns); float h=e.vf[k]*7.3f; h-=floorf(h); e.lp2+=(e.ve[k]-e.lp2)*.0006f; float a=e.ve[k]; float w=sinf(PI*saturate(e.vt[k]*5)); x+=(e.vf1[k].band(s,auG(320+480*h),.16f)+.55f*e.vf2[k].band(s,auG(1000+1300*h),.12f))*a*w; } e.lp1+=(auNoise(e.ns)-e.lp1)*.06f; return x*.62f+e.lp1*.16f; }
 static float auEmit(int id,AuEm&e,const float*mu,const float*P){ float n=auNoise(e.ns),dt=auDt*e.dop,v=e.par>1.5f?saturate(e.par/15):saturate(e.par),x=0; e.t+=auDt; if(e.t>900)e.t=0; switch(id){
@@ -131,14 +124,13 @@ static float auEmit(int id,AuEm&e,const float*mu,const float*P){ float n=auNoise
   case AM_CAR:{ e.ph+=(28+75*v)*dt; float pu=0; if(e.ph>1)e.ph-=1; pu=expf(-e.ph*7)-.14f; x=e.f[0].lp(pu,auG(170+260*v),.8f)*.42f; x+=e.f[1].band(n,auG(820+500*v),.9f)*(v*v*.55f+.02f); x+=e.f[2].lp(n,auG(5000),1)*0+e.f[2].hp*P[AP_WET]*v*.13f; return x; }
   case AM_BOAT:{ e.ph+=(11+9*v)*dt; if(e.ph>1){e.ph-=1;e.e=.8f+.3f*n;} float pu=expf(-e.ph*5)*e.e*(1+.4f*n); x=e.f[0].band(pu,auG(86),.35f)+.6f*e.f[1].band(pu,auG(205),.3f)+.12f*pu; x+=e.f[2].band(n,auG(560+240*auSin(e.t*.43f)),.7f)*.10f*(.5f+.5f*auSin(e.t*.61f)); return x*1.0f; } } return 0; }
 
-// ---- reverb: 8 line feedback delay network ----
 static const int auRl[8]={1423,1777,2137,2503,2903,3307,3719,4241}; static float auRb[8][4300]; static int auRi[8]; static float auRd[8];
 static inline void auVerb(float in,float fb,float damp,float&L,float&R){ float y[8],s=0; for(int k=0;k<8;k++){ y[k]=auRb[k][auRi[k]]; auRd[k]+=(y[k]-auRd[k])*damp; y[k]=auRd[k]*fb; s+=y[k]; } s*=.25f; for(int k=0;k<8;k++){ auRb[k][auRi[k]]=in*((k&1)?.7f:-.7f)+y[k]-s; if(++auRi[k]>=auRl[k])auRi[k]=0; } L=y[0]+y[2]-y[4]+y[6]; R=y[1]-y[3]+y[5]+y[7]; }
 
 static float auDl[2][24000];
 static void auRender(float*o,int nf){
 #ifdef __aarch64__
-  uint64_t fpcr; __asm__ volatile("mrs %0,fpcr":"=r"(fpcr)); if(!(fpcr>>24&1))__asm__ volatile("msr fpcr,%0"::"r"(fpcr|(1ull<<24)));   // no denormals
+  uint64_t fpcr; __asm__ volatile("mrs %0,fpcr":"=r"(fpcr)); if(!(fpcr>>24&1))__asm__ volatile("msr fpcr,%0"::"r"(fpcr|(1ull<<24)));
 #endif
   static float P[AP_N]={0}; static AuV vo[24]; static AuEm em[AM_COUNT*4]; static AuMu mu[4],rad,sco; static AuEng en; static AuBird bd[5]; static bool init=false; static uint32_t ns=2463534242u;
   if(!init){ init=true; for(int i=0;i<AM_COUNT*4;i++)em[i].ns=7919u*(i+3)+1; static const int st[4]={4,5,6,7}; for(int i=0;i<4;i++){mu[i].style=st[i];mu[i].ns=991*(i+1);} rad.ns=4711;rad.style=0;rad.dl=auDl[0];rad.dn=24000;sco.ns=815;sco.style=8;sco.dl=auDl[1];sco.dn=24000; for(int i=0;i<5;i++)bd[i].w=.3f+i*.4f; }
@@ -149,7 +141,6 @@ static void auRender(float*o,int nf){
     bool act[AM_COUNT*4],need[4]={0}; float gl[AM_COUNT*4],gr[AM_COUNT*4],itd[AM_COUNT*4]; for(int i=0;i<AM_COUNT*4;i++){ AuSlot&s=auSl[i];AuEm&e=em[i]; float g=s.g.load(std::memory_order_relaxed); e.g+=(g-e.g)*.03f; act[i]=e.g>.0008f; if(!act[i])continue; e.pan+=(s.pan.load(std::memory_order_relaxed)-e.pan)*.05f; e.lpc+=(s.lp.load(std::memory_order_relaxed)-e.lpc)*.05f; e.dop+=(s.dop.load(std::memory_order_relaxed)-e.dop)*.02f; e.par+=(s.par.load(std::memory_order_relaxed)-e.par)*.02f; e.dist=s.dist.load(std::memory_order_relaxed); float a=(e.pan+1)*PI*.25f; gl[i]=cosf(a)*e.g;gr[i]=sinf(a)*e.g;itd[i]=e.pan*28; int id=i>>2; if(id==AM_BUSKER_ACC)need[0]=true;if(id==AM_BUSKER_CELLO)need[1]=true;if(id==AM_MARKET)need[2]=true;if(id==AM_CLUB)need[3]=true; }
     float sp=P[AP_SPEED],sp1=saturate(sp/14),inc=P[AP_INCAR],snow=saturate((P[AP_SNOWC]-.3f)*2.2f),wgain=1-.62f*inc,wl=clampf((1-.82f*inc)*(1-.5f*snow)*(1-.75f*P[AP_SHOP]),.06f,1.f); float hz=wl>.95f?1.f:wl*wl*.8f+.02f; const AuVe&E=auVe[std::clamp(kind,0,VK_COUNT-1)]; float cob=P[AP_SURF],wind=P[AP_WWIND]; bool doR=P[AP_RADIO]>.002f||tuneT>0,doS=P[AP_SCORE]>.0015f; float gHiss=auG(700+500*sp1),gW=auG(300+1100*saturate(sp/30)),fb=P[AP_REVT],damp=clampf(.42f-.22f*snow,.1f,.9f),gSk=auG(900+900*sp1),cutR=.35f+.3f*auSin(tm*.021f);
     for(int j=0;j<nb;j++){ float n=auNoise(ns),n2=auNoise(ns),wL=0,wR=0,m=0,rv=0; tm+=auDt; if(tm>7200)tm-=7200;
-      // --- city bed ---
       bro+=(n-bro)*.014f; bro2+=(n2-bro2)*.011f; bro3+=(bro-bro3)*.0011f; float sw=.72f+.28f*auSin(tm*.071f)*auSin(tm*.113f); float tr=P[AP_TRAFFIC]; wL+=(bro-bro3)*tr*sw*2.3f; wR+=(bro2-bro3*.5f)*tr*(1.44f-sw)*2.3f; float hs=fStr.band(n,auG(700),1.2f); wL+=hs*.07f*tr*sw;wR+=hs*.07f*tr*(1.44f-sw);
       gust+=(( .5f+.32f*auSin(tm*.13f)+.25f*auSin(tm*.071f+.3f)+.18f*auSin(tm*.37f))-gust)*.0002f; float gu=saturate(gust)*wind; float lf=fLeaf.band(n2,auG(2100+1500*gu),1.1f)*gu*P[AP_LEAF]*.34f; float bw=fWind.band(n,auG(260+420*gu),.5f)*gu*.42f+fWh.band(n2,auG(520+260*gust),.05f)*gu*gu*(1-P[AP_LEAF])*.16f; wL+=lf*1.9f+bw*1.8f;wR+=lf*1.4f+bw*1.6f;
       float rn=P[AP_RAIN]; if(rn>.004f){ fRain.lp(n,auG(2600),1.2f); float h=(fRain.hp*.045f+fRain.bp*.20f)*rn; float h2=(n2*.35f+n*.0f+bro2*4)*.045f*rn; wL+=h+h2;wR+=h-h2; if(((ns>>5)&4095)<1+6*rn){dropE=.4f+.6f*fabsf(n);dropF=1300+3300*fabsf(n2);} dropE*=.9955f; dropP+=dropF*auDt; dropP-=floorf(dropP); float d=auSin(dropP)*dropE*dropE*.10f*(.4f+rn); wL+=d*(.5f+.5f*n2);wR+=d*.7f; if(P[AP_LEAF]>.1f){float q=fRl.band(((ns>>9)&255)<18*rn?n2*3:0,auG(1500),.6f)*.35f*P[AP_LEAF];wL+=q;wR+=q*.7f;}
@@ -157,26 +148,21 @@ static void auRender(float*o,int nf){
       for(auto&b:bd){ float x=auBird(b,P,ns); if(x!=0){ x*=.062f; wL+=x*(1-b.pan)*.5f;wR+=x*(1+b.pan)*.5f; rv+=x*.9f; } }
       sbT-=auDt; if(sbT<0&&sbT>-14){ float u=-sbT/14,e=sinf(PI*u); swp+=(110+260*std::min(1.f,u*2.2f))*auDt; if(swp>64)swp-=64; float x=(bro*1.6f+(auSin(swp)*.012f+auSin(swp*2)*.007f))*e*e*P[AP_SBAHN]; wL+=x*(1-u)*1.2f;wR+=x*u*1.2f; rv+=x*.3f; } else if(sbT<=-14)sbT=70+110*auRnd(ns);
       sirT-=auDt; if(sirT<0&&sirT>-16){ float u=-sirT/16,ph=-sirT/1.1f; ph-=floorf(ph); sirA+=((ph<.5f?440.f:585.f)*(1.02f-.04f*u)-sirA)*.01f; float s=auSaw(sirP,sirA*auDt); float x=fSir.lp(s,auG(950),.8f)*sinf(PI*u)*.020f*P[AP_SBAHN]; wL+=x*u;wR+=x*(1-u); rv+=x*1.6f; } else if(sirT<=-16)sirT=230+300*auRnd(ns);
-      // --- places ---
       float mo[4]={0}; for(int k=0;k<4;k++)if(need[k])mo[k]=auMus(mu[k],.5f); for(int i=0;i<AM_COUNT*4;i++)if(act[i]){ AuEm&e=em[i]; float x=auEmit(i>>2,e,mo,P); e.la+=(x-e.la)*e.lpc; x=e.la; e.dl[e.di&63]=x; float d=itd[i]; int di=(int)fabsf(d); float y=e.dl[(e.di-di)&63]; e.di++; if(d>0){wL+=y*gl[i];wR+=x*gr[i];}else{wL+=x*gl[i];wR+=y*gr[i];} rv+=x*e.g*.55f; }
       for(auto&v:vo)if(v.t>=0){ float x=0; if(!auVoice(v,x,ns)){v.t=-1;continue;} if(v.cut<.98f&&v.t!=SN_THUNDER){v.lp+=(x-v.lp)*v.cut;x=v.lp;} float a=(v.pan+1)*PI*.25f; bool ui=v.t==SN_COIN||v.t==SN_SHUTTER; float l=x*cosf(a)*1.2f,q=x*sinf(a)*1.2f; if(ui||fabsf(v.pan)<.001f){m+=x;rv+=ui?0:x*.28f;} else {wL+=l;wR+=q;rv+=x*.6f;} }
-      // --- outside -> through the car body / snow hush / shop door ---
       lpL+=(wL-lpL)*hz;lpR+=(wR-lpR)*hz; wL=lpL*wgain;wR=lpR*wgain;
       if(P[AP_SHOP]>.01f){ hum+=50*auDt; if(hum>64)hum-=64; m+=(auSin(hum)*.035f+auSin(hum*2)*.03f+auSin(hum*4)*.008f+fShopA.band(n,auG(380),.5f)*.02f)*P[AP_SHOP]; }
-      // --- what you ride ---
       float gnd=P[AP_GROUND]; if(P[AP_VEH]>.004f&&kind>=0){ float g=P[AP_VEH]; float x=auEngine(en,E,P[AP_RPM],P[AP_LOAD],ns)*E.gain; m+=x*g*(1-.2f*inc); rv+=x*g*.22f*(1-.5f*inc);
         fHiss.lp(n,gHiss,1.0f); float ty=fHiss.bp*sp1*sp1*(.36f+.3f*cob)*(1-.6f*snow); fWet.lp(n2,auG(3100),.9f); ty+=fWet.hp*sp1*P[AP_WET]*.17f*(1-snow); if(snow>.02f){ if(((ns>>6)&1023)<40+90*sp1)snG=.5f+.5f*fabsf(n); snG*=.992f; fSnow.lp(n*snG,auG(1700),.7f); ty+=fSnow.bp*snow*saturate(sp*.4f)*.5f; }
         if(cob>.05f&&sp>.2f){ cobP+=sp/.13f*auDt; if(cobP>1){cobP-=1;cobE=.55f+.45f*fabsf(n);} cobE*=.9965f; cobE2+=(cobE-cobE2)*.06f; fCobA.lp(n*cobE2+cobE2*.6f,auG(kind<=VK_MOTORBIKE?150:84),.3f); fCobB.lp(n*cobE2,auG(310),.5f); ty+=(fCobA.bp*1.1f+fCobB.bp*.6f)*cob*(.35f+.65f*sp1)*.6f; }
         m+=ty*g*gnd*(1-.25f*inc); if(P[AP_SLIP]>.12f){ float sl=saturate((P[AP_SLIP]-.12f)*1.5f)*(1-.8f*snow)*(1-.55f*P[AP_WET]); skP+=(690+260*sl+70*auSin(tm*7.3f)+90*n)*auDt; skP-=floorf(skP); skQ+=(742+240*sl+80*n2)*auDt; skQ-=floorf(skQ); float s=(auSin(skP)+.45f*auSin(skP*2)+.8f*auSin(skQ)+.3f*auSin(skQ*3))*.10f+fSkid.band(n,auG(1500),.5f)*.26f; m+=s*sl*g*gnd*saturate(sp*.5f);rv+=s*sl*g*.15f; } }
       if(P[AP_SKATE]>.01f&&sp>.05f){ float g=P[AP_SKATE]*gnd,s1=saturate(sp/8); fSk.lp(n,gSk,.7f); fSk2.lp(n2,auG(190+110*s1),.35f); float x=(fSk.bp*.55f*(1-.4f*cob)+fSk2.bp*.62f)*s1*(.65f+.35f*s1); slP+=sp*(cob>.6f?1/.12f:cob>.12f?1/.95f:1/6.f)*auDt; if(slP>1){slP-=1;cobE=.8f+.2f*n;} cobE*=.9958f; cobE2+=(cobE-cobE2)*.10f; fCobA.lp(n*cobE2,auG(620),.35f); x+=(fCobA.bp*1.5f+auSin(tm*173)*cobE2*.22f)*(cob>.6f?.6f:.55f)*(.35f+.65f*s1); if(snow>.1f)x*=1-.5f*snow; m+=x*g*.9f; rv+=x*g*.12f; if(P[AP_SLIP]>.15f)m+=fSkid.band(n,auG(2300),.6f)*P[AP_SLIP]*s1*.45f*g; }
       float aw=P[AP_WIND]; if(aw>.02f){ float x=fStr2.band(n,gW,.9f)*aw*aw*(.8f+.2f*auSin(tm*.83f))*(1-.72f*inc)*.55f; wL+=x*1.05f;wR+=x*.95f; }
-      // --- music ---
       if(doR){ if(tuneT>0)tuneT-=auDt; float mx=st?auMus(rad,cutR):0; float tn=saturate(tuneT*3); if(((ns>>8)&0xffff)<2)cr=n*.5f; cr*=.7f; float x=mx*(1-tn)+tn*(n*.16f+.08f*auSin(tm*(900+1400*auSin(tm*1.7f))))+cr*.12f+n*.0016f; fRh.lp(x,auG(120),1.2f); x=fRl.lp(fRh.hp,auG(6200),1.1f); x*=rad.style==4?2.f:1.25f; x=x/(1+.45f*fabsf(x)); x*=std::max(P[AP_RADIO],tn*.10f); m+=x; float si=x; rds+=(si-rds)*.02f; wL+=rds*.25f;wR-=rds*.25f; }
       if(doS){ float x=auMus(sco,.3f+.2f*auSin(tm*.05f))*P[AP_SCORE]; m+=x*.6f; rv+=x*1.1f; }
       float vl,vr; auVerb(rv*.5f,fb,damp,vl,vr); float rw=P[AP_REVW]; float L=wL+m+vl*rw,R=wR+m+vr*rw; dcL+=(L-dcL)*.0008f;dcR+=(R-dcR)*.0008f; L=(L-dcL)*P[AP_MASTER]*1.25f;R=(R-dcR)*P[AP_MASTER]*1.25f;
       float pk=std::max(fabsf(L),fabsf(R))*lim; if(pk>.8f)lim*=1-.02f*(pk-.8f)/pk*4; else lim+=(1-lim)*.00004f; L*=lim;R*=lim; int k=(i0+j)*2; o[k]=L/(1+.18f*L*L);o[k+1]=R/(1+.18f*R*R); o[k]=clampf(o[k],-1,1);o[k+1]=clampf(o[k+1],-1,1); } } }
 
-// ---- game side (main thread) ----
 static struct { float x=0,z=0,pd=0; double t=0; bool hot=false; float par=0; } auHot[AM_COUNT*4]; static double auNow=0; static bool auOn=false;
 static const float auRef[AM_COUNT]={16,11,6,6,7,45,7,7,12,14,7,12},auMax[AM_COUNT]={260,130,70,70,60,900,60,70,110,160,90,160};
 static void auWhere(v3 p,float&dist,float&pan){ v3 d=p-gCam.eye; dist=len(d); v3 f=gCam.at-gCam.eye; f.y=0; float fl=len(f); if(fl<1e-3f){pan=0;return;} f=f*(1/fl); float rt=d.x*(-f.z)+d.z*f.x; pan=clampf(rt/std::max(dist,2.5f),-1,1)*.88f; }
@@ -210,7 +196,7 @@ void auStep(){
   { static int k=0,fr=0; static float ds[8]={30,30,30,30,30,30,30,30},up=0; if(play&&(++fr%5)==0){ v3 o=gPl.p+v3{0,1.6f,0}; if(k<8){ float a=k*PI/4; Hit q=mapRay(o,v3{sinf(a),0,cosf(a)},45); ds[k]=q.on?q.t:60; } else { Hit q=mapRay(o,v3{0,1,0},14); up+=((q.on?1.f:0.f)-up)*.6f; } k=(k+1)%9; } float op=0; for(float d:ds)op+=saturate(d/50); op/=8; float wet=.34f+.42f*(1-op)+up*.5f,fb=.72f+.10f*(1-op)+.08f*up; if(shop){wet=.18f;fb=.5f;} if(menu){wet=.6f;fb=.86f;} S(AP_REVW,wet*(1-.55f*W.snowCover)); S(AP_REVT,clampf(fb-.12f*W.snowCover,.3f,.9f)); }
   auSta=car&&closed&&kind!=VK_TRAM&&kind!=VK_BUS?std::clamp(gRadio,0,RADIO_COUNT):0; S(AP_RADIO,auSta?.30f:0);
   { static float on=0,rest=25; static int mem=-1; static float ls=0; static bool dusk=false; if(mem<0)mem=gMemFound; bool d=W.sunEl<1&&W.sunEl>-6&&h>12; bool go=false; if(gMemFound>mem)go=true; mem=gMemFound; if(d&&!dusk&&rest<=0)go=true; dusk=d; if(W.snow>.15f&&ls<=.15f)go=true; ls=W.snow; if(rest>0)rest-=dt; else if(foot&&on<=0){ go=true; } if(go&&on<=0&&(foot||sk)){on=75;} if(on>0){on-=dt; if(on<=0)rest=260;} S(AP_SCORE,menu?.42f:on>0&&(foot||sk)?.34f:0); }
-  if(play){ // fixed places; they use voice 3, so that the vignettes can use 0..2
+  if(play){
     struct Pl{int m;double la,lo;int id;float v;uint8_t when;}; static const Pl pl[]={{0,52.52190,13.41330,AM_FOUNTAIN,.8f,1},{0,52.51960,13.40680,AM_FOUNTAIN,.8f,1},{0,52.51870,13.39940,AM_FOUNTAIN,.7f,1},{0,52.52150,13.41180,AM_MARKET,.7f,2},{1,52.50035,13.42240,AM_CLUB,.8f,3},{1,52.49910,13.41810,AM_CROWD,.7f,0},{0,52.52180,13.41270,AM_CROWD,.6f,0}};
     float bd[AM_COUNT]; int bi[AM_COUNT]; for(int i=0;i<AM_COUNT;i++){bd[i]=170;bi[i]=-1;} for(int i=0;i<(int)(sizeof(pl)/sizeof(pl[0]));i++){ const Pl&q=pl[i]; if(q.m!=gMapId)continue; float on=q.when==1?(W.month>=4&&W.month<=10?1.f:0.f):q.when==2?W.xmas*(h>11&&h<22.5f?1.f:0.f):q.when==3?saturate(W.nightlife*1.5f):1; if(on<.05f)continue; v2 g=geo(q.m,q.la,q.lo); float d=len(v2{g.x-gPl.p.x,g.y-gPl.p.z}); if(d<bd[q.id]){bd[q.id]=d;bi[q.id]=i;} }
     for(int i=0;i<AM_COUNT;i++)if(bi[i]>=0){ const Pl&q=pl[bi[i]]; v2 g=geo(q.m,q.la,q.lo); auAmb(q.id,3,{g.x,gPl.p.y+1.5f,g.y},q.v*(q.id==AM_CROWD?.1f+.9f*W.people:q.when==3?saturate(W.nightlife*1.5f):1.f)); } }
@@ -245,7 +231,6 @@ void auInit(){ if(auUnit)return; AudioComponentDescription desc={}; desc.compone
 void auStop(){ if(auUnit){AudioOutputUnitStop(auUnit);AudioComponentInstanceDispose(auUnit);auUnit=nullptr;} auOn=false; }
 #else
 void auStop(){}
-// AUWAV=scene[,seconds] writes scene.wav next to the harness and quits. Scenes: a VehKind number "veh5", "skate", "amb3", "radio2", "snd9", "bed" (uses W= time/weather)
 void auInit(){ static bool done=false; const char*e=getenv("AUWAV"); if(!e||done)return; done=true; auOn=true; char nm[64]; snprintf(nm,64,"%s",e); float sec=12; if(char*c=strchr(nm,',')){*c=0;sec=(float)atof(c+1);} int N=(int)(sec*60); std::vector<int16_t> pcm; pcm.reserve(N*1600); float buf[1600]; const char*d=nm; while(*d&&(*d<'0'||*d>'9'))d++; int k=atoi(d); bool bed=!strncmp(nm,"bed",3); double used=0; if(const char*w=getenv("W"))if(bed){ int hh=12,mm=0,mo=9,da=15;char wn[24]="";sscanf(w,"%d:%d,%d-%d,%23s",&hh,&mm,&mo,&da,wn); static const char*nn[9]={"live","clear","cloudy","overcast","drizzle","rain","storm","fog","snow"}; int wx=1;for(int q=0;q<9;q++)if(!strcmp(wn,nn[q]))wx=q; wdSet(hh+mm/60.f,mo,da,wx); for(int q=0;q<600;q++)wdStep(1/60.f); }
   auto S=[](int i,float v){auT[i]=v;}; if(!bed){S(AP_MASTER,.9f);S(AP_REVW,.45f);S(AP_REVT,.78f);}
   for(int i=0;i<N;i++){ float t=i/60.f,u=t/sec; if(bed){wdStep(1/60.f);gState=GS_PLAY;gPl.mode=MD_FOOT;auStep();S(AP_SCORE,0);} else if(!strncmp(nm,"veh",3)){auKind=k;S(AP_VEH,1);float rv=u<.15f?0:fmodf((u-.15f)*3.2f,1.f)*.85f+.1f;S(AP_RPM,rv);S(AP_LOAD,u<.15f?0:u>.85f?0:.9f);S(AP_SPEED,u*26);S(AP_GROUND,1);S(AP_SURF,u>.4f&&u<.65f?1:0);S(AP_WIND,u*.5f);S(AP_SLIP,u>.88f?.8f:0);S(AP_INCAR,k>=VK_TRABANT&&k<=VK_TRAM);}

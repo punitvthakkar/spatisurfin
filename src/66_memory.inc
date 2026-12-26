@@ -1,9 +1,8 @@
-// ==== 66_memory: arrival, living scenes, polaroid camera, album ====
-static void uiFlush();   // 70_ui_audio: text is buffered there
+static void uiFlush();
 int gMemCount=0,gMemFound=0; bool gCamMode=false;
 const int ME_N=18;
 enum{ME_ACC,ME_CELLO,ME_FOX,ME_PIGEON,ME_SWING,ME_BRIDGE,ME_MARKET,ME_SPARK,ME_SLEEP,ME_BALLOON,ME_BAKER,ME_WED,ME_CLUB,ME_CHESS,ME_SNOW,ME_FERRY,ME_RAIN,ME_LAST};
-struct MeDef{const char*de,*en,*hint;int map;double la,lo,tla,tlo;int snap;const char*st;float h;int mo,d,wx;};   // t = looks at; snap 0 none 1 house wall 2 middle of street st 3 railing of bridge st 4 water
+struct MeDef{const char*de,*en,*hint;int map;double la,lo,tla,tlo;int snap;const char*st;float h;int mo,d,wx;};
 static const MeDef meD[ME_N]={
 {"Akkordeon unterm Viadukt","Accordion under the viaduct","Something sings under the viaduct when the trains fall silent...",1,52.49912,13.41795,52.49930,13.41770,0,0,19.5f,10,14,WX_OVERCAST},
 {"Cello zur blauen Stunde","Cello at the blue hour","When the sky turns blue, in front of the columns...",0,52.51898,13.39885,52.5184,13.3992,0,0,21.3f,6,12,WX_CLEAR},
@@ -33,7 +32,6 @@ static bool meCond(int i){ const World&w=gWorld; bool wet=w.rain>.12f,warm=w.mon
     case ME_CLUB:return meRange(22.5f,7); case ME_CHESS:return w.sunEl>-2&&!wet&&w.tempC>7&&w.snowCover<.2f; case ME_SNOW:return w.snowCover>.3f&&w.sunEl>-9; case ME_FERRY:return w.sunEl>0&&w.month>=3&&w.month<=11;
     case ME_RAIN:return w.rain>.25f&&meRange(8,2); case ME_LAST:return meRange(22.5f,3.5f)&&!wet&&!w.silvester; } return false; }
 
-// ---- props, 8x scale -----------------------------------------------------------------------------------------------
 static const float meK=8; enum{MG_FOX,MG_DOG,MG_LEG,MG_DLEG,MG_TAIL,MG_PIG,MG_PIGF,MG_STALL,MG_PYR,MG_ROT,MG_BENCH,MG_CHESS,MG_SNOWMAN,MG_BOAT,MG_BALLOON,MG_DOOR,MG_STEEL,MG_CASE,MG_CELLO,MG_CAN,MG_BOTTLE,MG_CRATE,MG_RADIO,MG_ROPE,MG_CHAIN,MG_MUG,MG_N};
 static GpuMesh meG[MG_N];
 static void meEll(Mesh&m,v3 c,v3 r,float pitch,uint32_t col,uint8_t mat=M_CLOTH,int seg=10,int rg=7,uint32_t low=0){ m4 R=rotX(pitch); uint32_t k=(uint32_t)m.v.size(); for(int j=0;j<=rg;j++)for(int i=0;i<=seg;i++){ float a=PI*j/rg,b=2*PI*i/seg; v3 n{sinf(a)*cosf(b),cosf(a),sinf(a)*sinf(b)}; v3 q=c+mulD(R,n*r); v3 nn=norm(mulD(R,{n.x/r.x,n.y/r.y,n.z/r.z})); m.vert(q*meK,nn,mat,low&&n.y<-.35f?low:col,{(float)i/seg*2,(float)j/rg*2}); }
@@ -42,7 +40,7 @@ static void meBox(Mesh&m,v3 c,v3 h,uint8_t mat,uint32_t col,float yaw=0){ m.box(
 static void meTube(Mesh&m,v3 a,v3 b,float r,uint8_t mat,uint32_t col,int s=6){ m.tube(a*meK,b*meK,r*meK,s,mat,col); }
 static void meLathe(Mesh&m,v3 b,std::initializer_list<v2> p,int seg,uint8_t mat,uint32_t c){ v2 q[16];int n=0;for(v2 a:p)q[n++]=a*meK; m.lathe(b*meK,q,n,seg,mat,c); }
 static void meBulbs(Mesh&m,v3 a,v3 b,float sag,int n,bool col){ static const uint32_t C[4]={rgb(255,196,110),rgb(255,120,80),rgb(255,196,110),rgb(150,210,140)}; v3 l=a; for(int i=0;i<=n;i++){ float t=(float)i/n; v3 p=lerp(a,b,t);p.y-=sag*4*t*(1-t); if(i)meTube(m,l,p,.006f,M_FLAT,rgb(30,34,30),3); if(i&&i<n)meEll(m,p+v3{0,-.04f,0},{.028f,.036f,.028f},0,col?C[i&3]:C[0],M_EMISSIVE,5,3); l=p; } }
-static void meBeast(Mesh&m,uint32_t c,uint32_t belly,uint32_t dark,float fat){   // faces -z, feet at 0, back at .38
+static void meBeast(Mesh&m,uint32_t c,uint32_t belly,uint32_t dark,float fat){
   meEll(m,{0,.33f,.02f},{.085f*fat,.095f*fat,.25f},0,c,M_CLOTH,12,8,belly); meEll(m,{0,.36f,-.17f},{.075f*fat,.09f*fat,.11f},.4f,c,M_CLOTH,10,7,belly); meEll(m,{0,.44f,-.27f},{.05f,.065f,.11f},.7f,c,M_CLOTH,9,6,belly);
   meEll(m,{0,.505f,-.36f},{.062f,.055f,.075f},0,c,M_CLOTH,10,7,belly); meEll(m,{0,.485f,-.445f},{.026f,.024f,.07f},-.12f,c,M_CLOTH,8,6,belly); meEll(m,{0,.482f,-.512f},{.012f,.011f,.012f},0,rgb(18,16,16),M_FLAT,6,4);
   for(int s=-1;s<=1;s+=2){ v3 b{s*.036f,.535f,-.345f}; v3 q[2]={{.024f,.03f,.024f},{0,.095f,0}}; m.cyl(b*meK,.024f*meK,.001f,.085f*meK,5,M_CLOTH,dark,false); (void)q; meEll(m,{s*.036f,.515f,-.412f},{.009f,.010f,.008f},0,rgb(20,14,8),M_FLAT,6,4); } }
@@ -52,12 +50,10 @@ static void meBuild(){ if(meG[0])return; Mesh m; auto up=[&](int k){meG[k]=rdUpl
   meEll(m,{0,0,.17f},{.055f,.055f,.19f},0,rgb(186,86,34)); meEll(m,{0,0,.35f},{.036f,.036f,.06f},0,rgb(238,232,222)); up(MG_TAIL);
   meEll(m,{0,.10f,0},{.05f,.052f,.11f},.25f,rgb(112,118,130),M_CLOTH,8,6); meEll(m,{0,.17f,-.085f},{.027f,.03f,.032f},0,rgb(64,92,88),M_CLOTH,7,5); meEll(m,{0,.165f,-.12f},{.007f,.007f,.014f},0,rgb(60,56,52),M_FLAT,5,3); meBox(m,{0,.085f,.13f},{.026f,.006f,.05f},M_CLOTH,rgb(78,84,96)); for(int s=-1;s<=1;s+=2)meTube(m,{s*.02f,0,0},{s*.02f,.06f,0},.005f,M_FLAT,rgb(190,90,80),4); up(MG_PIG);
   meEll(m,{0,0,0},{.045f,.045f,.12f},0,rgb(120,126,138),M_CLOTH,7,5); for(int s=-1;s<=1;s+=2){v3 a{0,.01f,-.05f},b{s*.30f,.05f,.02f},c{s*.27f,.05f,.10f},d{0,.01f,.07f}; if(s>0){m.quad(d*meK,c*meK,b*meK,a*meK,M_CLOTH,rgb(140,146,158),{0,0},{1,1});m.quad(a*meK,b*meK,c*meK,d*meK,M_CLOTH,rgb(140,146,158),{0,0},{1,1});}else{m.quad(a*meK,b*meK,c*meK,d*meK,M_CLOTH,rgb(140,146,158),{0,0},{1,1});m.quad(d*meK,c*meK,b*meK,a*meK,M_CLOTH,rgb(140,146,158),{0,0},{1,1});}} up(MG_PIGF);
-  // stall: 3.2 x 2.2 m wooden hut, open to -z
   { uint32_t w=rgb(176,130,88),dk=rgb(118,80,52); meBox(m,{0,.5f,-1.05f},{1.6f,.5f,.05f},M_PLANKS,w); meBox(m,{0,1.03f,-1.15f},{1.7f,.035f,.22f},M_WOOD,dk); meBox(m,{0,1.2f,1.05f},{1.6f,1.2f,.05f},M_PLANKS,w); for(int s=-1;s<=1;s+=2){meBox(m,{s*1.6f,1.2f,0},{.05f,1.2f,1.1f},M_PLANKS,w);meBox(m,{s*1.6f,1.2f,-1.1f},{.07f,1.2f,.07f},M_WOOD,dk);}
     for(int s=-1;s<=1;s+=2){ v3 a{-1.95f,2.3f,s*1.5f},b{1.95f,2.3f,s*1.5f},c{1.95f,3.15f,0},d{-1.95f,3.15f,0}; if(s<0){m.quad(a*meK,b*meK,c*meK,d*meK,M_ROOF_TILE,rgb(150,70,56),{0,0},{4,2});m.quad(d*meK,c*meK,b*meK,a*meK,M_PLANKS,dk,{0,0},{4,2});}else{m.quad(b*meK,a*meK,d*meK,c*meK,M_ROOF_TILE,rgb(150,70,56),{0,0},{4,2});m.quad(c*meK,d*meK,a*meK,b*meK,M_PLANKS,dk,{0,0},{4,2});} }
     meBulbs(m,{-1.9f,2.28f,-1.52f},{0,2.28f,-1.52f},.12f,9,false); meBulbs(m,{0,2.28f,-1.52f},{1.9f,2.28f,-1.52f},.12f,9,false); meBox(m,{0,2.08f,-1.13f},{1.45f,.17f,.03f},M_WOOD,rgb(90,40,34)); textMesh(m,v3{0,2.08f,-1.165f}*meK,{0,0,-1},.17f*meK,rgb(255,214,150),"GLÜHWEIN · PUNSCH",M_EMISSIVE,2.6f*meK);
     meLathe(m,{-.8f,1.06f,-.95f},{{.2f,0},{.22f,.05f},{.22f,.34f},{.19f,.36f},{0,.36f}},14,M_COPPER,rgb(220,140,90)); for(int i=0;i<9;i++)meLathe(m,{-.35f+i*.12f,1.065f,-1.18f+(i%3)*.08f},{{.034f,0},{.04f,.09f},{.033f,.088f},{.03f,.02f},{0,.02f}},8,M_PLASTER,i&1?rgb(150,36,40):rgb(40,66,130)); for(int i=0;i<5;i++)meTube(m,{.6f+i*.16f,2.0f,-1.0f},{.6f+i*.16f,1.72f,-1.0f},.035f,M_CLOTH,rgb(168,70,44)); meBox(m,{0,1.6f,.96f},{1.3f,.02f,.1f},M_WOOD,dk); for(int i=0;i<14;i++)meLathe(m,{-1.2f+i*.18f,1.62f,.95f},{{.03f,0},{.03f,.16f},{.011f,.22f},{.011f,.28f},{0,.28f}},7,M_CARGLASS,i%3?rgb(110,40,40):rgb(60,90,60)); } up(MG_STALL);
-  // christmas pyramid, 9 m: octagonal posts, tiers; the discs turn separately
   { uint32_t w=rgb(196,150,100); for(int t=0;t<4;t++){ float R=2.2f-t*.45f,y=.3f+t*1.75f; meLathe(m,{0,y,0},{{R+.15f,0},{R+.15f,.12f},{0,.12f}},8,M_WOOD,w); meLathe(m,{0,y-.02f,0},{{0,0},{R+.15f,.02f}},8,M_WOOD,w); for(int i=0;i<8;i++){float a=i*PI/4,b=a+PI/4; v3 p{cosf(a)*R,y+.12f,sinf(a)*R},q{cosf(a)*(R-.42f),y+1.75f,sinf(a)*(R-.42f)}; meTube(m,p,q,.045f,M_WOOD,rgb(170,60,46)); v3 p2{cosf(b)*R,y+.1f,sinf(b)*R}; meBulbs(m,p+v3{0,.02f,0},p2+v3{0,.04f,0},.14f,7,false); meLathe(m,p*1.f+v3{cosf(a)*.12f,0,sinf(a)*.12f},{{.03f,0},{.03f,.2f},{0,.2f}},6,M_PLASTER,rgb(240,230,205)); meEll(m,p+v3{cosf(a)*.12f,.26f,sinf(a)*.12f},{.024f,.05f,.024f},0,rgb(255,190,90),M_EMISSIVE,5,4);} } meTube(m,{0,0,0},{0,8.2f,0},.06f,M_WOOD,w); meLathe(m,{0,0,0},{{2.5f,0},{2.5f,.3f},{0,.3f}},8,M_PLANKS,rgb(120,60,46)); } up(MG_PYR);
   for(int i=0;i<10;i++){float a=i*2*PI/10; v3 d{cosf(a),0,sinf(a)},s{-sinf(a),0,cosf(a)}; v3 p=d*.25f,q=d*2.1f; v3 A=(p-s*.05f+v3{0,-.02f,0})*meK,B=(q-s*.22f+v3{0,-.1f,0})*meK,C=(q+s*.22f+v3{0,.1f,0})*meK,D=(p+s*.05f+v3{0,.02f,0})*meK; m.quad(A,B,C,D,M_WOOD,rgb(214,176,120),{0,0},{2,1}); m.quad(D,C,B,A,M_WOOD,rgb(214,176,120),{0,0},{2,1});}
   for(int t=0;t<4;t++)for(int i=0;i<6;i++){float R=1.5f-t*.36f,a=i*PI/3+t; v3 p{cosf(a)*R,-7.75f+t*1.75f,sinf(a)*R}; uint32_t c=i%3==0?rgb(150,40,40):i%3==1?rgb(44,84,60):rgb(220,206,180); meLathe(m,p,{{.13f,0},{.07f,.42f},{.05f,.5f},{0,.52f}},8,M_WOOD,c); meEll(m,p+v3{0,.58f,0},{.075f,.085f,.075f},0,rgb(226,184,146),M_WOOD,7,5);} up(MG_ROT);
@@ -77,7 +73,6 @@ static void meBuild(){ if(meG[0])return; Mesh m; auto up=[&](int k){meG[k]=rdUpl
   meTube(m,{-1.4f,.95f,0},{1.4f,.88f,0},.02f,M_FABRIC,rgb(120,20,28)); for(int s=-1;s<=1;s+=2)meLathe(m,{s*1.4f,0,0},{{.16f,0},{.15f,.03f},{.025f,.05f},{.025f,.95f},{.04f,1.f},{0,1.02f}},10,M_CHROME,rgb(190,190,190)); up(MG_ROPE);
   for(int s=-1;s<=1;s+=2)meTube(m,{s*3.f,0,0},{s*3.f,3.3f,0},.035f,M_WOOD,rgb(90,66,48)); meBulbs(m,{-3,3.25f,0},{3,3.25f,0},.45f,18,false); up(MG_CHAIN); meLathe(m,{0,0,0},{{.034f,0},{.04f,.09f},{.033f,.088f},{0,.07f}},8,M_PLASTER,rgb(150,36,40)); up(MG_MUG); }
 
-// ---- places -------------------------------------------------------------------------------------------------------
 static void mePlace(int i){ const MeDef&d=meD[i]; v2 p=geo(d.map,d.la,d.lo),t=geo(d.map,d.tla,d.tlo); float yaw=yawOf({t.x-p.x,0,t.y-p.y}); static std::vector<int> b,r,a,n;
   if(d.snap==1){ mapNear(p,45,b,r,a,n); float best=1e9; v2 bp=p,bn{0,1}; for(int k:b){const Bld&B=gMap.b[k];if(B.minh>2||B.h<7)continue;for(int e=0;e<B.n;e++){v2 A=B.p[e],C=B.p[(e+1)%B.n],D=C-A;float L=len(D);if(L<6)continue;float s=clampf(dot(p-A,D)/(L*L),3/L,1-3/L);v2 q=A+D*s;float x=len(q-p);v2 nn{-D.y/L,D.x/L};if(dot(p-q,nn)<0&&x>1)continue;if(x<best){best=x;bp=q;bn=nn;}}} p=bp+bn*.12f; yaw=yawOf({bn.x,0,bn.y}); }
   if(d.snap==2||d.snap==3){ float best=1e9; v2 bp=p,bd{1,0};float w=8; for(auto&R:gMap.r)if(R.name>=0&&!strcmp(gMap.str+R.name,d.st)&&R.kind<=RD_FOOT)for(int e=0;e+1<R.n;e++){v2 A=R.p[e],D=R.p[e+1]-A;float L=len(D);if(L<1)continue;v2 q=A+D*clampf(dot(p-A,D)/(L*L),0,1);float x=len(q-p);if(x<best){best=x;bp=q;bd=D/L;w=R.width;}} if(best<150){ p=bp; if(d.snap==2)yaw=yawOf({bd.x,0,bd.y}); else {v2 s{-bd.y,bd.x}; if(dot(s,t-p)<0)s=s*-1.f; p=p+s*std::max(1.5f,w*.5f-.7f); yaw=yawOf({s.x,0,s.y});} } }
@@ -86,14 +81,12 @@ static void mePlace(int i){ const MeDef&d=meD[i]; v2 p=geo(d.map,d.la,d.lo),t=ge
 static void meLoad();
 void meInit(){ meBuild(); gMemCount=ME_N; for(int i=0;i<ME_N;i++){meHere[i]=meD[i].map==gMapId;meA[i]=0;meNear[i]=0;if(meHere[i])mePlace(i);} meWedCar=-1; meLoad(); }
 
-// ---- photos: meta data ----------------------------------------------------------------------------------------------
 struct MePhoto{int32_t used,vig,map,wx,month,day,year; float hour,px,py,pz,yaw,x,y,ang; char cap[72],sub[48];}; static MePhoto mePh[8]; static bool meRead=false; static uint32_t meStamp=0;
 static void meSave(int slot){ if(gShotMode)return; std::vector<uint8_t> b(8+sizeof mePh+ME_N); uint32_t g[2]={0x4d454d31,meStamp}; memcpy(b.data(),g,8);memcpy(b.data()+8,mePh,sizeof mePh);memcpy(b.data()+8+sizeof mePh,meGot,ME_N); plSave("album.bin",b.data(),b.size()); if(slot>=0){std::vector<uint8_t> q;char nm[24];snprintf(nm,24,"album%d.bin",slot);if(rdPhotoRead(slot,q)&&!q.empty())plSave(nm,q.data(),q.size());} }
 static void meLoad(){ if(meRead||gShotMode)return; meRead=true; std::vector<uint8_t> b; uint32_t g[2]; if(plLoad("album.bin",b)&&b.size()==8+sizeof mePh+ME_N){memcpy(g,b.data(),8);if(g[0]==0x4d454d31){meStamp=g[1];memcpy(mePh,b.data()+8,sizeof mePh);memcpy(meGot,b.data()+8+sizeof mePh,ME_N);for(int i=0;i<8;i++){mePh[i].cap[71]=0;mePh[i].sub[47]=0;if(mePh[i].vig>=ME_N)mePh[i].vig=-1;}for(int i=0;i<8;i++)if(mePh[i].used){char nm[24];snprintf(nm,24,"album%d.bin",i);std::vector<uint8_t> q;if(plLoad(nm,q)&&!q.empty())rdPhotoLoad(i,q);else mePh[i].used=0;}}} gMemFound=0;for(uint8_t x:meGot)gMemFound+=x!=0; }
 
-// ---- step ---------------------------------------------------------------------------------------------------------
 static float meArr=-1,meTrans=0,meZoom=0; static int meLine=0;
-bool meBusy(){return meArr>=0;}      // main: skip uiDraw/uiInput while the arrival runs
+bool meBusy(){return meArr>=0;}
 static float mePlD(int i){v3 d=gPl.p-meP[i];return sqrtf(d.x*d.x+d.z*d.z);}
 void meStep(float dt){ meClk+=dt; if(meToast>0)meToast-=dt; float tw=gWorld.tempC;
   if(gCamMode)meZoom=saturate((1.05f-gCam.fov)/.75f); if(gShotMode){static const char*e=getenv("MEAT");if(e){int i=atoi(e);v3 q=meP[i];if(i==ME_FOX){float L=26,u=fmodf(meFoxS,2*L);float z=u>L?2*L-u-L*.5f:u-L*.5f;q=q+yawFwd(meY[i])*z;}gCam.at=q+v3{0,1.f,0};gCam.eye=q+yawFwd(meY[i]+.45f)*5.5f+v3{0,1.6f,0};gPl.p=q+yawFwd(meY[i]+.45f)*6.f;}}
@@ -110,7 +103,6 @@ void meStep(float dt){ meClk+=dt; if(meToast>0)meToast-=dt; float tw=gWorld.temp
       case ME_CLUB:auAmb(AM_CLUB,0,P,v*.9f,meNear[i]);br(P+F*1.2f+R*1.5f+v3{0,.6f,0},4);break; case ME_FERRY:auAmb(AM_BOAT,0,P,v*.4f);break; case ME_SNOW:auAmb(AM_CROWD,3,P,v*.3f,1);br(P+R*.9f+v3{0,.2f,0},5);break; } }
   if(meTrans>0){ meTrans=std::max(0.f,meTrans-dt/2.4f); gRdBlur=smoothstep(0,1,meTrans); gRdFade=smoothstep(.55f,1,meTrans); } }
 
-// ---- draw ---------------------------------------------------------------------------------------------------------
 static void meMote(FxV*&o,v3 p,float r,uint32_t c){ v3 f=norm(gCam.at-gCam.eye),x=norm(cross(f,{0,1,0}))*r,y=norm(cross(x,f))*r; FxV a{p-x-y,-1,-1,c},b{p+x-y,1,-1,c},d{p+x+y,1,1,c},e{p-x+y,-1,1,c}; *o++=a;*o++=b;*o++=d;*o++=a;*o++=d;*o++=e; }
 void meDraw(){ if(gState==GS_SHOP||!meG[0])return; int win=(gWorld.tempC<9?1<<16:0); bool mn=gPass==PS_MAIN; float T=meClk; static FxV fx[900]; FxV*fo=fx;
   for(int i=0;i<ME_N;i++){ if(!meHere[i]||meA[i]<.5f)continue; v3 P=meP[i]; float d=len(gCam.eye-P),dp=mePlD(i),Y=meY[i],N=meNear[i]; if(d>(mn?170:40)||(mn&&!rdVisible(P+v3{0,2,0},i==ME_MARKET||i==ME_BALLOON?22:9)))continue; v3 R=yawRight(Y),F=yawFwd(Y);
@@ -145,7 +137,6 @@ void meDraw(){ if(gState==GS_SHOP||!meG[0])return; int win=(gWorld.tempC<9?1<<16
     if(fo-fx>700){rdFx(fx,(int)(fo-fx),true);fo=fx;} }
   if(mn&&fo>fx)rdFx(fx,(int)(fo-fx),true); }
 
-// ---- 2D helpers ---------------------------------------------------------------------------------------------------
 static UiV meB[3000]; static int meBn=0; static void meFl(){ if(meBn){uiFlush();rdUI(meB,meBn);} meBn=0; }
 static uint32_t meC(uint32_t c,float a){return (c&0xffffff)|((uint32_t)(clampf(a,0,1)*(c>>24))<<24);}
 static void meQ(v2 a,v2 b,v2 c,v2 d,uint32_t k,uint32_t k2){ if(meBn>2990)meFl(); UiV*q=meB+meBn;meBn+=6; q[0]={a.x,a.y,0,0,k};q[1]={b.x,b.y,0,0,k};q[2]={c.x,c.y,0,0,k2};q[3]=q[0];q[4]=q[2];q[5]={d.x,d.y,0,0,k2}; }
@@ -155,11 +146,9 @@ static void meDi(float x,float y,float r,uint32_t c){ if(meBn>2990)meFl(); UiV*q
 static void meGlow(float x,float y,float r,uint32_t c,float a){for(int k=0;k<6;k++)meDi(x,y,r*(1-k*.16f),meC(c,a*.16f));}
 static float meS(){return gDp>0?gDp:gH/411.f;}
 static int meT(float x,float y,float px,uint32_t c,const char*s,int al=0){meFl();int w=uiText(x,y,px,c,s,al);uiFlush();return w;}
-// "handwriting": letter by letter along the slanted edge of the picture, with a restless hand
 static void meHand(v2 c,float ang,float px,uint32_t col,const char*s,float maxW){ meFl(); int W=uiText(-9999,-9999,px,0,s,0); if(W>maxW){px*=maxW/W;W=(int)maxW;} v2 d{cosf(ang),sinf(ang)}; v2 p=c-d*(W*.5f); int k=0; char b[8]; while(*s){ int n=1;while((s[n]&0xC0)==0x80&&n<4)n++; memcpy(b,s,n);b[n]=0;s+=n; float q=px*(1+.07f*sinf(k*2.7f)); float w=b[0]==' '?px*.34f:uiText(p.x,p.y-px*.5f+sinf(k*1.9f)*px*.045f,q,col,b,0)+px*.15f; p=p+d*w; k++; } uiFlush(); }
 
-// ---- arrival ------------------------------------------------------------------------------------------------------
-enum{MW_ANY,MW_RAIN,MW_SNOW,MW_CLEAR,MW_FOG,MW_STORM,MW_WARM,MW_COLD,MW_GREY}; struct MeLn{float a,b;int mo,date,w;const char*de,*en;};   // mo = bitmask of months (bit 1 = January), 0 any
+enum{MW_ANY,MW_RAIN,MW_SNOW,MW_CLEAR,MW_FOG,MW_STORM,MW_WARM,MW_COLD,MW_GREY}; struct MeLn{float a,b;int mo,date,w;const char*de,*en;};
 #define MM(a) (1<<(a))
 const int meSp=MM(3)|MM(4)|MM(5),meSu=MM(6)|MM(7)|MM(8),meAu=MM(9)|MM(10)|MM(11),meWi=MM(12)|MM(1)|MM(2);
 static const MeLn meL[]={
@@ -174,10 +163,9 @@ static const MeLn meL[]={
 {0,3,0,0,0,"Die U8 fährt noch. Irgendwer schläft immer darin.","The U8 is still running. Someone is always asleep in it."},{3,5,0,0,0,"Die Stunde, die nur Bäcker und Füchse kennen.","The hour only bakers and foxes know."},{5,8,0,0,0,"Die erste Bahn hat schon alle Lichter an.","The first train already has all its lights on."},{8,11,0,0,0,"Ein Kaffee, im Stehen, für die Hand.","A coffee, standing up, for the hand."},{11,15,0,0,0,"Mittag. Irgendwo fällt ein Fahrrad um.","Noon. Somewhere a bicycle falls over."},{15,18,0,0,0,"Die Schatten laufen schon nach Hause.","The shadows are already walking home."},{18,21,0,0,0,"Nacheinander gehen die Küchen an.","One after another the kitchens light up."},{21,24,0,0,0,"Vor dem Späti steht noch eine Bank für dich.","Outside the Späti there is still a bench for you."},{0,24,0,0,MW_COLD,"Kalt genug, um die Hände in fremde Taschen zu stecken.","Cold enough to put your hands in someone else's pockets."},{0,24,0,0,MW_WARM,"Heute kühlt nur die Spree und der Kühlschrank vom Späti.","Today only the Spree is cool, and the Späti's fridge."}};
 static int mePick(){ const World&w=gWorld; int best=-1,n=0,pick=0; for(int i=0;i<(int)(sizeof meL/sizeof*meL);i++){ auto&l=meL[i]; if(w.hour<l.a||w.hour>=l.b)continue; if(l.mo&&!(l.mo>>w.month&1))continue; if(l.date&&l.date!=w.month*100+w.day)continue; bool ok=true; switch(l.w){case MW_RAIN:ok=w.rain>.12f;break;case MW_SNOW:ok=w.snow>.1f;break;case MW_CLEAR:ok=w.cloud<.4f&&w.rain<.05f&&w.snow<.05f&&w.fog<.4f;break;case MW_FOG:ok=w.fog>.5f;break;case MW_STORM:ok=w.wx==WX_STORM||w.lightning>.1f;break;case MW_WARM:ok=w.tempC>27;break;case MW_COLD:ok=w.tempC<-4;break;case MW_GREY:ok=w.cloud>.65f&&w.rain<.05f&&w.snow<.05f;break;} if(!ok)continue; int s=(l.date?8:0)+(l.w?4:0)+(l.mo?2:0)+(l.b-l.a<20?1:0); if(s>best){best=s;n=0;} if(s==best){n++;if(hash2(w.day*31+w.month,(int)(w.hour*60)+n*7)%n==0)pick=i;} } return pick; }
 void meArrive(){ meArr=0; meLine=mePick(); gRdBlur=1; gRdFade=0; }
-static void meArrDraw(float dt){ meArr+=std::min(dt,.05f); float t=meArr; for(auto&q:gTouch)if(q.began&&t>.5f&&t<2.4f)meArr=t=2.4f;   // no words: black, then the city comes into focus
+static void meArrDraw(float dt){ meArr+=std::min(dt,.05f); float t=meArr; for(auto&q:gTouch)if(q.began&&t>.5f&&t<2.4f)meArr=t=2.4f;
   gRdBlur=1-smoothstep(.4f,2.9f,t); gRdFade=.28f*(1-smoothstep(.5f,2.2f,t)); meR(0,0,gW,gH,rgba8(10,8,9,(int)(255*(1-smoothstep(0,1.2f,t))))); if(t>=3.f){meArr=-1;gRdBlur=0;gRdFade=0;} }
 
-// ---- camera -------------------------------------------------------------------------------------------------------
 static float meFlash=0,meDev=-1; static int meDevSlot=-1,meDevV=-1; static bool meSaved=true;
 void meCamera(bool on){ if(on!=gCamMode)meZoom=0; gCamMode=on; }
 static int meInView(){ v3 f=norm(gCam.at-gCam.eye); float best=0; int b=-1; for(int i=0;i<ME_N;i++)if(meHere[i]&&meA[i]>.5f){ v3 q=meP[i]+v3{0,1.2f,0}; if(i==ME_FOX){float L=26,u=fmodf(meFoxS,2*L),z=u>L?2*L-u-L*.5f:u-L*.5f;q=q+yawFwd(meY[i])*z+yawRight(meY[i])*(1.8f*sinf(z*.2f));} if(i==ME_BALLOON)q.y+=3; v3 d=q-gCam.eye; float D=len(d),c=dot(norm(d),f); if(c<cosf(gCam.fov*.6f)||D>(i==ME_FOX?32:48)/std::max(.3f,gCam.fov))continue; Hit h=mapRay(gCam.eye,norm(d),D-1.8f); if(h.on)continue; if(c/(1+D*.01f)>best){best=c/(1+D*.01f);b=i;} } return b; }
@@ -187,14 +175,12 @@ void meShoot(){ if(meDev>=0&&meDev<1.2f)return; if(!meSaved&&meDevSlot>=0){meSav
   rdPhotoTake(s); auPlay(SN_SHUTTER); MePhoto&p=mePh[s]; float ox=p.x,oy=p.y; bool had=p.used; p=MePhoto{}; p.used=(int)++meStamp; p.vig=v; p.map=gMapId; p.wx=gWorld.rain>.2f?WX_RAIN:gWorld.snow>.1f?WX_SNOW:gWorld.fog>.5f?WX_FOG:gWorld.cloud>.75f?WX_OVERCAST:gWorld.cloud>.35f?WX_CLOUDY:WX_CLEAR; p.month=gWorld.month;p.day=gWorld.day;p.year=gWorld.year;p.hour=gWorld.hour;p.px=gPl.p.x;p.py=gPl.p.y;p.pz=gPl.p.z;v3 f=gCam.at-gCam.eye;p.yaw=yawOf(f); p.ang=((int)(hash2(meStamp,9)%100)-50)*.0022f; if(had){p.x=ox;p.y=oy;}else{p.x=.14f+(s%4)*.24f+(hash2(meStamp,3)%100)*.0003f;p.y=.29f+(s/4)*.35f+(hash2(meStamp,4)%100)*.0003f;}
   static const char*wn[]={"","klar","wolkig","grau","Niesel","Regen","Gewitter","Nebel","Schnee"}; const char*pn=mePlaceName(); snprintf(p.cap,72,"%s",v>=0?meD[v].de:pn); int mi=(int)(p.hour*60); if(v>=0)snprintf(p.sub,48,"%.22s, %d.%d. %02d:%02d",pn,p.day,p.month,mi/60%24,mi%60); else snprintf(p.sub,48,"%d.%d.%d  %02d:%02d  %.0f° %s",p.day,p.month,p.year%100,mi/60%24,mi%60,gWorld.tempC,wn[p.wx&15]);
   meFlash=1; meDev=0; meDevSlot=s; meDevV=-1; meSaved=false; if(v>=0&&!meGot[v]){meGot[v]=1;gMemFound=0;for(uint8_t x:meGot)gMemFound+=x!=0;meDevV=v;} }
-// polaroid, centre c, picture width w. dev 0..1 develops
 static void mePola(int s,v2 c,float w,float ang,float dev,float al=1){ float h=w*.75f,fw=w*1.12f,fh=h+w*.35f; v2 up{sinf(ang),-cosf(ang)}; for(int k=0;k<5;k++)meRo(c+v2{w*.012f*k,w*.018f*k},fw+w*.012f*k,fh+w*.012f*k,ang,rgba8(0,0,0,(int)(26*al))); meRo(c,fw,fh,ang,meC(rgb(247,243,234),al)); v2 q=c+up*(w*.115f); meRo(q,w*1.008f,h*1.01f,ang,meC(rgb(52,50,48),al)); meFl(); float a=smoothstep(.08f,.95f,dev); if(a>0)rdPhotoQuad(s,q.x-w*.5f,q.y-h*.5f,w,h,ang,a*al); if(dev<1){ float g=1-smoothstep(.45f,1,dev); meRo(q,w,h,ang,rgba8(120,116,104,(int)(150*g*al))); } meRo(q+up*(h*.25f),w,h*.5f,ang,rgba8(255,255,255,(int)(10*al)));
   MePhoto&p=mePh[s]; float hw=smoothstep(.55f,.9f,dev)*al; if(hw>0){ v2 b=c-up*(fh*.5f-w*.2f); meHand(b,ang,w*.074f,meC(rgb(38,44,74),hw),p.cap,w*.96f); meHand(b-up*(w*.088f),ang,w*.046f,meC(rgb(90,88,100),hw),p.sub,w*.9f); } }
 static void meFinder(){ float S=meS(),h=gH*.76f,w=h*4/3,x=(gW-w)*.5f,y=(gH-h)*.5f; uint32_t d=rgba8(6,5,7,150); meR(0,0,x,gH,d);meR(x+w,0,gW-x-w,gH,d);meR(x,0,w,y,d);meR(x,y+h,w,gH-y-h,d); uint32_t c=rgba8(255,250,240,225); float l=24*S,t=2*S; for(int i=0;i<4;i++){float X=i&1?x+w:x,Y=i&2?y+h:y,sx=i&1?-1:1,sy=i&2?-1:1; meR(sx>0?X:X-l,sy>0?Y:Y-t,l,t,c);meR(sx>0?X:X-t,sy>0?Y:Y-l,t,l,c);} for(int i=1;i<3;i++){meR(x+w*i/3,y,1,h,rgba8(255,255,255,34));meR(x,y+h*i/3,w,1,rgba8(255,255,255,34));}
   float cx=gW*.5f,cy=gH*.5f; int v=meInView(); if(v>=0){float a=.5f+.35f*sinf(gTime*3);meGlow(cx,y+h-20*S,16*S,rgb(255,190,100),a);meDi(cx,y+h-20*S,3.2f*S,rgb(255,214,150));} meR(cx-7*S,cy-.7f*S,14*S,1.4f*S,c);meR(cx-.7f*S,cy-7*S,1.4f*S,14*S,c);
   float zx=x+w-14*S,zh=h*.4f; meR(zx,cy-zh*.5f,1.5f*S,zh,rgba8(255,250,240,90)); meDi(zx+.7f*S,cy+zh*(.5f-meZoom),4.5f*S,c); char b[48]; int mi=(int)(gWorld.hour*60); snprintf(b,48,"%02d.%02d.%02d  %02d:%02d",gWorld.day,gWorld.month,gWorld.year%100,mi/60%24,mi%60); meT(x+w-26*S,y+h-30*S,15*S,rgba8(255,150,56,235),b,2); int fr=0;for(auto&p:mePh)fr+=!p.used; snprintf(b,48,"%d",fr?fr:8); meT(x+16*S,y+h-30*S,15*S,rgba8(255,250,240,170),b,0); }
 
-// ---- album --------------------------------------------------------------------------------------------------------
 static int meOpen=-1,meDrag=-1,meDragId=-1,meHint=-1; static float meOpenT=0; static v2 meGrab;
 static void meRelive(int s){ MePhoto&p=mePh[s]; if(p.map!=gMapId){snprintf(meToastS,96,"Dieses Bild wartet am anderen Ende der U8.");snprintf(meToastE,96,"This picture is waiting at the other end of the U8.");meToast=4;return;} wdSet(p.hour,p.month,p.day,p.wx); gPl.p={p.px,p.py,p.pz}; gPl.v={0,0,0}; gPl.yaw=p.yaw; gPl.speed=0; if(gPl.mode!=MD_VEHICLE)gPl.mode=MD_FOOT; meTrans=1;gRdBlur=1;gRdFade=1; meOpen=-1; gCamMode=false; gState=GS_PLAY; auPlay(SN_CHIME,.6f); }
 static void meAlbum(float dt){ float S=meS(),W=gW,H=gH; int np=7; for(int i=0;i<np;i++){ float y=H*i/np,h=H/np; uint32_t c=shade(rgb(92,60,40),.82f+.3f*(hash2(i,5)%100)/100.f); meGr(0,y,W,h,c,shade(c,.86f)); for(int k=0;k<9;k++){float yy=y+h*((hash2(i,k+20)%100)/100.f),x0=W*((hash2(i,k+60)%100)/100.f)-W*.2f;meR(x0,yy,W*(.2f+(hash2(i,k+90)%50)/100.f),1.2f*S,rgba8(40,22,14,26+(int)(hash2(i,k)%22)));} meR(0,y+h-1.6f*S,W,1.6f*S,rgba8(18,9,6,190)); }

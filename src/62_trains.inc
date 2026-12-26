@@ -1,13 +1,11 @@
-// ==== 62_trains (T): live U1/U3, U2 and S-Bahn, rideable ====
-// Local car frame: y=0 is the carriage floor, rail top at -0.70, -z is forward. Meshes are built at 32x.
 static const float trX0=-82,trX1=89,trK=32.f; enum{trTMAX=4,trSTEP=2};
-struct TrStop{ float s; int side; const char*name; v2 p; };                  // s = where the middle of the train stands, side +1 doors right, -1 left
-struct TrTrack{ std::vector<v3> p; float len; int type; const char*line,*dest; TrStop st[4]; int nst; float a,b;   // a..b visible range
-  bool on; float s,v; int next; int state; float t,door,gap,wait; bool warned; GpuMesh sign; };   // s = middle of the train, state 0 run 1 dwell
+struct TrStop{ float s; int side; const char*name; v2 p; };
+struct TrTrack{ std::vector<v3> p; float len; int type; const char*line,*dest; TrStop st[4]; int nst; float a,b;
+  bool on; float s,v; int next; int state; float t,door,gap,wait; bool warned; GpuMesh sign; };
 struct TrType{ int cars; float L,W; GpuMesh mid,head,tail,inD,inN,dA,dB,eD,eN; };
 static TrTrack trT[trTMAX]; static int trN=0; static TrType trY[2]; static bool trBuilt=false;
 static int trRide=-1; static float trLookX=0,trLookY=0,trClock=0,trFade=0,trRideT=0,trGrace=0; static int trTurn=0; static int trAt=-1;
-struct TrM{ Mesh m; int glow=0;     // glow 1 = interior lit from its own lamps (night)
+struct TrM{ Mesh m; int glow=0;
   uint8_t mt(uint8_t a){return glow?(uint8_t)M_EMISSIVE:a;} uint32_t cl(uint32_t c,float y){return glow?shade(c,glow==2?.62f+.4f*saturate(y/2.2f):.26f+.26f*saturate(y/2.2f)):c;}
   void box(v3 a,v3 b,uint8_t mat,uint32_t c){ m.box((a+b)*(.5f*trK),(b-a)*(.5f*trK),0,mt(mat),cl(c,(a.y+b.y)*.5f),1/trK); }
   void q(v3 a,v3 b,v3 c,v3 d,uint8_t mat,uint32_t col,v2 uv={1,1}){ m.quad(a*trK,b*trK,c*trK,d*trK,mt(mat),cl(col,(a.y+c.y)*.5f),{0,0},uv); }
@@ -16,7 +14,7 @@ struct TrM{ Mesh m; int glow=0;     // glow 1 = interior lit from its own lamps 
   void tube(v3 a,v3 b,float r,uint32_t c,uint8_t mat=M_CHROME){ m.tube(a*trK,b*trK,r*trK,6,mt(mat),cl(c,1.4f)); } };
 static float trDoorZ(const TrType&T,int k){return (k-1)*T.L*.31f;} static const float trDW=.64f;
 template<class F> static void trSegs(const TrType&T,F f){ float H=T.L*.5f-.18f,z=-H; for(int k=0;k<=3;k++){ float e=k<3?trDoorZ(T,k)-trDW:H; f(z,e); if(k<3)z=trDoorZ(T,k)+trDW; } }
-static void trShell(const TrType&T,int ty,int end,Mesh&out){   // end 0 middle car, 1 leading (cab at -z), 2 trailing (cab at -z, car is turned round)
+static void trShell(const TrType&T,int ty,int end,Mesh&out){
   TrM b; const float W=T.W*.5f,H=T.L*.5f-.18f; const uint32_t yel=ty?rgb(196,52,36):rgb(246,190,8),low=ty?rgb(196,52,36):yel,up=ty?rgb(226,186,112):yel,blk=rgb(16,17,19),roof=rgb(70,72,74),dk=rgb(30,31,33);
   for(int s=-1;s<=1;s+=2){
     trSegs(T,[&](float z0,float z1){ b.side(s,W-.05f,-.34f,.0f,z0,z1,M_CARPAINT,shade(low,.8f),W); b.side(s,W,0,.92f,z0,z1,M_CARPAINT,low); b.side(s,W+.003f,.1f,.15f,z0,z1,M_FLAT,ty?rgb(235,225,200):rgb(40,40,40));
@@ -25,13 +23,11 @@ static void trShell(const TrType&T,int ty,int end,Mesh&out){   // end 0 middle c
     for(int k=0;k<3;k++){ float z=trDoorZ(T,k); b.box({s*W-.03f,-.08f,z-trDW},{s*W+.03f,.0f,z+trDW},M_METAL,rgb(120,120,118)); b.box({s*(W+.0f)-.02f,1.97f,z-.09f},{s*(W+.0f)+.02f,2.03f,z+.09f},M_EMISSIVE,rgb(120,50,10)); }
     static const v2 rp[6]={{1,2.2f},{.94f,2.34f},{.8f,2.45f},{.55f,2.53f},{.28f,2.57f},{0,2.58f}}; for(int k=0;k<5;k++){ v2 p=rp[k],q=rp[k+1]; float x0=(W-.07f)*p.x,x1=(W-.07f)*q.x; v3 n0=norm(v3{s*(q.y-p.y+.03f*(4-k)),(x0-x1),0}),n1=n0; if(k<4){v2 r=rp[k+2];n1=norm(n0+norm(v3{s*(r.y-q.y),(q.x-r.x)*W,0}));} else n1={0,1,0};
       Mesh&m=b.m; uint32_t c=k==0?up:roof; uint8_t mt=k==0?M_CARPAINT:M_METAL; uint32_t i=m.vert(v3{s*x0,p.y,-H}*trK,n0,mt,c,{0,0}); m.vert(v3{s*x0,p.y,H}*trK,n0,mt,c,{T.L,0}); m.vert(v3{s*x1,q.y,H}*trK,n1,mt,c,{T.L,.4f}); m.vert(v3{s*x1,q.y,-H}*trK,n1,mt,c,{0,.4f}); if(s>0){m.tri(i,i+2,i+1);m.tri(i,i+3,i+2);}else{m.tri(i,i+1,i+2);m.tri(i,i+2,i+3);} } }
-  // underframe, bogies, roof gear
   b.box({-W+.12f,-.2f,-H},{W-.12f,-.02f,H},M_METAL,dk); for(int i=0;i<4;i++){float z=-H*.36f+i*H*.24f; b.box({-W+.15f,-.5f,z-.5f},{W-.15f,-.2f,z+.4f},M_METAL,shade(dk,.8f+.2f*(i&1)));}
   for(int e=-1;e<=1;e+=2){ float z=e*T.L*.34f; b.box({-W+.2f,-.52f,z-1.1f},{W-.2f,-.34f,z+1.1f},M_METAL,dk); for(int a=-1;a<=1;a+=2)for(int s=-1;s<=1;s+=2){ v3 c{s*.72f,-.36f,z+a*.8f}; b.m.tube((c-v3{.06f,0,0})*trK,(c+v3{.06f,0,0})*trK,.35f*trK,12,M_METAL,rgb(92,86,80)); b.box({s*.84f-.05f,-.5f,z+a*.8f-.16f},{s*.84f+.05f,-.24f,z+a*.8f+.16f},M_METAL,rgb(52,50,48)); } b.box({W-.16f,-.62f,z-.3f},{W+.08f,-.56f,z+.3f},M_METAL,rgb(90,70,52)); }
   for(int i=0;i<3;i++){float z=(i-1)*T.L*.27f; b.box({-.5f,2.56f,z-.75f},{.5f,2.7f,z+.75f},M_METAL,rgb(88,90,92)); for(int k=0;k<5;k++)b.box({-.42f,2.7f,z-.6f+k*.28f},{.42f,2.72f,z-.5f+k*.28f},M_METAL,rgb(44,45,47));}
   auto wall=[&](float z,int dir,bool cab){ float zf=z+dir*.0f; auto F=[&](float x0,float y0,float x1,float y1,float dz,uint8_t mt,uint32_t c){ float zz=zf+dir*dz; if(dir<0)b.q({x1,y0,zz},{x0,y0,zz},{x0,y1,zz},{x1,y1,zz},mt,c,{x1-x0,y1-y0}); else b.q({x0,y0,zz},{x1,y0,zz},{x1,y1,zz},{x0,y1,zz},mt,c,{x1-x0,y1-y0}); };
     if(!cab){ F(-W+.05f,-.34f,W-.05f,2.2f,0,M_CARPAINT,shade(yel,.55f)); F(-W*.85f,2.2f,W*.85f,2.5f,0,M_METAL,roof); F(-.4f,0,.4f,1.95f,.02f,M_RUBBER,dk); return; }
-    // rounded nose in three facets, black mask with windscreen, lamps, coupler
     const float g=.30f,X=W*.68f; auto P=[&](float x,float y,float d){return v3{x,y,z-d};}; static const float yy[6]={-.42f,.92f,1.9f,2.2f,2.42f,2.56f}; static const float dd[6]={.28f,.34f,.24f,.17f,.06f,-.12f};
     for(int k=0;k<5;k++){ float y0=yy[k],y1=yy[k+1],d0=dd[k],d1=dd[k+1]; uint8_t mt=k==1?M_CARGLASS:M_CARPAINT; uint32_t c=k==1?rgb(26,30,34):k==4?roof:k==2?blk:k==0?low:up; float sq=k==4?.45f:k==3?.86f:1.f,sb=k==4?.86f:1.f;
       b.q(P(X*sb,y0,d0),P(-X*sb,y0,d0),P(-X*sq,y1,d1),P(X*sq,y1,d1),mt,c,{1.4f,y1-y0}); for(int s=-1;s<=1;s+=2){ v3 a=P(s*X*sb,y0,d0),e=P(s*(W-.02f)*sb,y0,-.02f),e1=P(s*(W-.02f)*(k>=3?sq*.97f:1),y1,-.02f),a1=P(s*X*sq,y1,d1); if(s>0)b.q(e,a,a1,e1,mt,c,{.4f,y1-y0}); else b.q(a,e,e1,a1,mt,c,{.4f,y1-y0}); } } (void)g;
@@ -53,7 +49,7 @@ static void trDoors(const TrType&T,int ty,int lead,Mesh&out){ TrM b; const float
     P(0,.92f,z0,z1,M_CARPAINT,c); P(.92f,1.0f,z0,z1,M_CARPAINT,blk); P(1.84f,1.95f,z0,z1,M_CARPAINT,blk); P(1,1.84f,z0,z0+.09f,M_CARPAINT,blk); P(1,1.84f,z1-.09f,z1,M_CARPAINT,blk); float h=lead?z1-.13f:z0+.13f; b.tube({W+.02f,.75f,h},{W+.02f,1.15f,h},.012f,rgb(190,190,190)); } out=std::move(b.m); }
 
 static v3 trPos(const TrTrack&t,float s){ s=clampf(s,0,t.len-.01f); float f=s/trSTEP; int i=(int)f; if(i+1>=(int)t.p.size())return t.p.back(); return lerp(t.p[i],t.p[i+1],f-i); }
-static float trDeck(int type,v2 p){ if(type)return 6.5f; if(gMapId==1)return 5.5f; return 5.5f*smoothstep(907,1050,-p.y); }
+static float trDeck(int type,v2 p){ if(type)return gMapId==MAP_TEMPELHOF?.25f:6.5f; if(gMapId==1)return 5.5f; return 5.5f*smoothstep(907,1050,-p.y); }
 static float trProj(const TrTrack&t,v2 q){ float b=1e9f,s=0; for(size_t i=0;i<t.p.size();i++){float d=len(v2{t.p[i].x,t.p[i].z}-q); if(d<b){b=d;s=(float)i*trSTEP;}} return s; }
 static void trAdd(int kind,v2 start,const char*line,const char*dest,std::initializer_list<TrStop> stops,float cutLo,float cutHi){ if(trN>=trTMAX)return; TrTrack&t=trT[trN]; std::vector<v2> c; v2 cur=start,dir{0,0}; std::vector<uint8_t> used(gMap.r.size(),0);
   for(int g=0;g<40;g++){ int bi=-1;float bs=-9; for(size_t i=0;i<gMap.r.size();i++){const Road&r=gMap.r[i]; if(r.kind!=kind||used[i]||r.n<2||len(r.p[0]-cur)>.7f)continue; float d=c.empty()?len(r.p[r.n-1]-r.p[0])*1e-4f:dot(norm(r.p[1]-r.p[0]),dir); if(d>bs){bs=d;bi=(int)i;}} if(bi<0||(!c.empty()&&bs<.5f))break; used[bi]=1; const Road&r=gMap.r[bi]; for(int k=c.empty()?0:1;k<r.n;k++)c.push_back(r.p[k]); cur=r.p[r.n-1]; dir=norm(r.p[r.n-1]-r.p[r.n-2]); }
@@ -69,6 +65,16 @@ static void trLaunch(TrTrack&t,float s){ t.on=true; t.s=s; t.v=12; t.state=0; t.
 void trInit(){ if(!trBuilt){ trBuilt=true; trY[0]=TrType{6,12.7f,2.3f}; trY[1]=TrType{6,18.2f,2.9f}; for(int y=0;y<2;y++){ TrType&T=trY[y]; GpuMesh*g[9]={&T.mid,&T.head,&T.tail,&T.inD,&T.inN,&T.dA,&T.dB,&T.eD,&T.eN}; for(int k=0;k<9;k++){ Mesh m; if(k<3)trShell(T,y,k,m); else if(k<5)trInside(T,y,k==4?2:0,m); else if(k<7)trDoors(T,y,k==5,m); else trInside(T,y,k-7,m,false); *g[k]=rdUpload(m); } } }
   for(int i=0;i<trN;i++)if(trT[i].sign)rdFree(trT[i].sign); trN=0; trRide=-1; trTurn=0;
   if(gMapId==1){ v2 k=ktQ(5,0),g=ktQ(672,-31); trAdd(RD_SUBWAY,{591.8f,16.6f},"U1","Uhlandstr.",{{0,-1,"Kottbusser Tor",k},{0,1,"Görlitzer Bhf",g}},-576,576); trAdd(RD_SUBWAY,{-957.9f,123.6f},"U1","Warschauer Str.",{{0,-1,"Kottbusser Tor",k},{0,1,"Görlitzer Bhf",g}},-576,576);
+  }
+  else if(gMapId==MAP_TEMPELHOF){
+    const v2 tempelhof=geo(2,52.47075,13.38560);
+    trAdd(RD_SBAHN,{1841.1f,841.6f},"S41","Ring",{{0,-1,"Tempelhof",tempelhof}},-1450,1500);
+    trAdd(RD_SBAHN,{-1897.6f,414.0f},"S42","Ring",{{0,-1,"Tempelhof",tempelhof}},-1450,1500);
+  }
+  else if(gMapId==MAP_TIERGARTEN){
+    const v2 bellevue=geo(3,52.519985,13.34807),tiergarten=geo(3,52.51437,13.33645);
+    trAdd(RD_SBAHN,{-1639.8f,844.3f},"S5","Strausberg",{{0,-1,"Tiergarten",tiergarten},{0,-1,"Bellevue",bellevue}},-1600,500);
+    trAdd(RD_SBAHN,{515.6f,-971.9f},"S7","Potsdam Hbf",{{0,-1,"Bellevue",bellevue},{0,-1,"Tiergarten",tiergarten}},-1600,500);
   }
   else { v2 e{485,-1347},a{425,826},h{-180,696}; trAdd(RD_SUBWAY,{575.3f,-2163.6f},"U2","Ruhleben",{{0,1,"Eberswalder Straße",e}},-1540,-1004); trAdd(RD_SUBWAY,{490.7f,-1005.8f},"U2","Pankow",{{0,1,"Eberswalder Straße",e}},-1540,-1004);
     trAdd(RD_SBAHN,{-980.9f,981.2f},"S5","Strausberg",{{0,-1,"Alexanderplatz",a},{0,-1,"Hackescher Markt",h}},-900,790); trAdd(RD_SBAHN,{800.2f,1405.4f},"S7","Potsdam Hbf",{{0,-1,"Alexanderplatz",a},{0,-1,"Hackescher Markt",h}},-900,790); }
@@ -94,21 +100,20 @@ void trEnter(int i){ if(i<0||i>=trN||!trT[i].on)return; trRide=i; trLookX=trLook
 bool trRiding(){return trRide>=0;}
 void trExit(){ if(trRide<0)return; TrTrack&t=trT[trRide]; int b=0; float bd=1e9f; for(int k=0;k<t.nst;k++){float d=fabsf(t.st[k].s-t.s);if(d<bd){bd=d;b=k;}} float y=trYaw(t,t.st[b].s); v3 r=yawRight(y); v3 q{t.st[b].p.x,0,t.st[b].p.y}; for(float o:{7.f,-7.f,9.5f,-9.5f,12.f,-12.f,16.f,-16.f}){ v3 c=q+r*o; c.y=mapGround(c.x,c.z,.5f); v3 z=c; mapPush(z,.35f,1.75f); if(len(z-c)<.4f&&c.y>-1){q=z;break;} } gPl.p=q; gPl.v={0,0,0}; gPl.speed=0; gPl.yaw=y; trRide=-1; trTurn=0; trFade=0; gRdFade=0; }
 
-static void trGlass(const m4&car,const TrType&T){ // the pane in front of the passenger: mirrored lamps at night, running drops in the rain
+static void trGlass(const m4&car,const TrType&T){
   static FxV v[2400]; int n=0; float W=T.W*.5f+.01f; auto Q=[&](v3 a,v3 b,v3 c,v3 d,uint32_t col,bool soft){ if(n+6>2400)return; v3 p[4]={mulP(car,a),mulP(car,b),mulP(car,c),mulP(car,d)}; static const float U[4]={-1,1,1,-1},V[4]={-1,-1,1,1}; static const int I[6]={0,1,2,0,2,3}; for(int i:I)v[n++]={p[i],soft?U[i]:0.f,soft?V[i]:0.f,col}; };
   float z0=trDoorZ(T,1)-T.L*.31f+trDW,z1=trDoorZ(T,1)+T.L*.31f-trDW; float N=gWorld.night;
-  if(N>.1f){ v3 e{-T.W*.5f+.52f,1.24f,.55f}; auto R=[&](v3 p){ v3 m{2*W-p.x,p.y,p.z}; float k=(W-e.x)/(m.x-e.x); return lerp(e,m,k); };   // true mirror image, projected on the pane
+  if(N>.1f){ v3 e{-T.W*.5f+.52f,1.24f,.55f}; auto R=[&](v3 p){ v3 m{2*W-p.x,p.y,p.z}; float k=(W-e.x)/(m.x-e.x); return lerp(e,m,k); };
     for(int s=-1;s<=1;s+=2){ float x=s*W*.55f; Q(R({x-.09f,2.1f,-4}),R({x+.09f,2.1f,-4}),R({x+.09f,2.1f,4}),R({x-.09f,2.1f,4}),rgba8(255,240,205,(int)(70*N)),false); }
     for(int k=0;k<5;k++){ float z=-2.6f+k*1.15f; Q(R({-W+.3f,1.0f,z-.14f}),R({-W+.3f,1.0f,z+.14f}),R({-W+.3f,1.45f,z+.14f}),R({-W+.3f,1.45f,z-.14f}),rgba8(190,140,110,(int)(26*N)),true); } Q({W,1,z1},{W,1,z0},{W,1.84f,z0},{W,1.84f,z1},rgba8(255,226,180,(int)(9*N)),false); rdFx(v,n,true); n=0; }
   float rn=std::max(gWorld.rain,gWorld.snow*.4f); if(rn>.05f){ int c=(int)(150*saturate(rn+.35f)); float sp=trRide>=0?trT[trRide].v:0; for(int i=0;i<c;i++){ Rng r{hash2(i,77)}; float ph=r.f(),rate=.06f+r.f()*.16f,t=trClock*rate+ph; int cy=(int)floorf(t); t-=cy; Rng q{hash2(i,cy)}; float z=lerp(z0,z1,q.f()),y=1.86f-q.f()*.25f,rad=.004f+q.f()*.006f; bool run=i%3==0; if(run){y-=t*t*.85f; z+=sp*.02f*t;} else y=1.84f-q.f()*.84f; if(y<1.f)continue; float a=run?1:saturate(4*(1-t)); float g=lerp(200,120,gWorld.night); int al=(int)(a*105);
       if(run)Q({W,y,z+.0022f},{W,y,z-.0022f},{W,y+.16f*t,z-.0022f-sp*.006f*t},{W,y+.16f*t,z+.0022f-sp*.006f*t},rgba8((int)g,(int)g,(int)(g*1.05f),al/3),false); Q({W,y-rad*1.3f,z+rad},{W,y-rad*1.3f,z-rad},{W,y+rad*1.3f,z-rad},{W,y+rad*1.3f,z+rad},rgba8((int)g,(int)g,(int)(g*1.05f),al),true); } if(n)rdFx(v,n,false); } }
 void trDraw(){ if(gPass==PS_SHADOW_STATIC)return; for(int i=0;i<trN;i++){ TrTrack&t=trT[i]; if(!t.on)continue; const TrType&T=trY[t.type]; float half=trHalf(t); v3 c=trPos(t,t.s);
-    if(gPass==PS_MAIN&&gWorld.night>.05f&&len(c-gCam.eye)<240){ const float nk=smoothstep(.12f,.35f,gWorld.night); for(int k=-1;k<T.cars;k++){ float s=k<0?t.s+half+7:t.s+half-(k+.5f)*T.L; if(s<t.a-1||s>t.b+(k<0?8.f:1.f))continue; v3 p=trPos(t,s); float f=nk*smoothstep(125.f,75.f,len(p-gCam.eye)); if(f<.02f)continue; if(k<0){ bool up=p.y>3; rdLight(p+v3{0,.3f,0},v3{1,.93f,.78f}*(3.f*f),up?5.f:11.f); continue; } v3 d=trPos(t,s+2)-trPos(t,s-2); d.y=0; d=norm(d+v3{1e-4f,0,0}); v3 rt{-d.z,0,d.x}; p.y=0; for(int q=-1;q<=1;q+=2)rdLight(p+rt*(4.2f*q)+v3{0,.9f,0},v3{1.f,.80f,.52f}*(1.1f*gWorld.night*f),6.5f); } }   // light on the street depends on distance only: a train coming into view must not switch it on
+    if(gPass==PS_MAIN&&gWorld.night>.05f&&len(c-gCam.eye)<240){ const float nk=smoothstep(.12f,.35f,gWorld.night); for(int k=-1;k<T.cars;k++){ float s=k<0?t.s+half+7:t.s+half-(k+.5f)*T.L; if(s<t.a-1||s>t.b+(k<0?8.f:1.f))continue; v3 p=trPos(t,s); float f=nk*smoothstep(125.f,75.f,len(p-gCam.eye)); if(f<.02f)continue; if(k<0){ bool up=p.y>3; rdLight(p+v3{0,.3f,0},v3{1,.93f,.78f}*(3.f*f),up?5.f:11.f); continue; } v3 d=trPos(t,s+2)-trPos(t,s-2); d.y=0; d=norm(d+v3{1e-4f,0,0}); v3 rt{-d.z,0,d.x}; p.y=0; for(int q=-1;q<=1;q+=2)rdLight(p+rt*(4.2f*q)+v3{0,.9f,0},v3{1.f,.80f,.52f}*(1.1f*gWorld.night*f),6.5f); } }
     if(trRide!=i&&!rdVisible(c,half+5)&&gPass==PS_MAIN)continue; if(len(c-gCam.eye)>900)continue;
     m4 M[8],D[16]; int n=0,first=-1,last=-1; v3 sc{1/trK,1/trK,1/trK}; for(int k=0;k<T.cars;k++){ float s=t.s+half-(k+.5f)*T.L; if(s<t.a-1||s>t.b+1)continue; v3 a=trPos(t,s+T.L*.34f),b=trPos(t,s-T.L*.34f); float y=yawOf(a-b),p=atan2f(a.y-b.y,len(v2{a.x-b.x,a.z-b.z})),ro=sinf(t.s*.13f+k*1.3f)*.004f*t.v/14; if(k==0)first=n; if(k==T.cars-1){last=n;y+=PI;p=-p;ro=-ro;} M[n++]=trs((a+b)*.5f,y,p,ro,sc); } if(!n)continue;
     int nm=0; m4 mid[8]; for(int k=0;k<n;k++)if(k!=first&&k!=last)mid[nm++]=M[k];
     if(gPass==PS_SHADOW_DYN){ if(len(c-gCam.eye)<200)for(int k=0;k<n;k++)rdDrawAt(k==first?T.head:k==last?T.tail:T.mid,M[k]); continue; }
     uint32_t w[16]; for(auto&x:w)x=0xffffffff; if(nm)rdInst(T.mid,mid,w,nm); if(first>=0){rdDrawAt(T.head,M[first]);rdDrawAt(t.sign,M[first]);} if(last>=0)rdDrawAt(T.tail,M[last]); bool lit=gWorld.night>.25f; { m4 I[8]; int c=0,rk=trRide==i?T.cars/2-1:-1; float rs=t.s+T.L*.5f; v3 rc=trPos(t,rs); for(int k=0;k<n;k++){ v3 q{M[k].m[12],M[k].m[13],M[k].m[14]}; if(rk>=0&&len(q-rc)<T.L*.4f)rdDrawAt(lit?T.eN:T.eD,M[k]); else I[c++]=M[k]; } if(c)rdInst(lit?T.inN:T.inD,I,w,c); }
-    // doors: one mesh per leaf set; turning it by 180 degrees gives the other side
     int side=t.state==1&&t.next<t.nst?t.st[t.next].side:0; float o=smoothstep(0,1,t.door)*trDW*.94f*trK; for(int g=0;g<2;g++){ int d=0; for(int k=0;k<n;k++)for(int s=-1;s<=1;s+=2){ int real=k==last?-s:s; float sl=real==side?o:0; m4 m=s>0?M[k]:M[k]*rotY(PI); D[d++]=m*translate({sl>0?.05f*trK:0,0,g?sl:-sl}); } rdInst(g?T.dB:T.dA,D,w,d); }
     if(trRide==i){ int k=first>=0?2:0; float s=t.s+T.L*.5f; v3 a=trPos(t,s+T.L*.34f),b=trPos(t,s-T.L*.34f); (void)k; m4 m=trs((a+b)*.5f,yawOf(a-b),atan2f(a.y-b.y,len(v2{a.x-b.x,a.z-b.z})),0,{1,1,1}); float W=T.W*.5f; personDraw(m*trs({W-.36f,0,-3.05f},-PI/2,0,0,{1,1,1}),3,trClock,0,6); personDraw(m*trs({W-.36f,0,2.55f},-PI/2,0,0,{1,1,1}),11,trClock*.9f,0,6); personDraw(m*trs({.1f,0,-4.1f},2.4f,0,0,{1,1,1}),7,trClock,0,12); personDraw(m*trs({W-.36f,0,-2.45f},-PI/2,0,0,{1,1,1}),14,trClock*.8f,0,6); personDraw(m*trs({-.15f,0,3.7f},.6f,0,0,{1,1,1}),5,trClock,0,3); trGlass(m,T); if(lit)rdLight(mulP(m,{0,1.7f,-.5f}),{1.7f,1.45f,1.1f},4.2f); } } }

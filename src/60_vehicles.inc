@@ -1,10 +1,8 @@
-// ==== 60_vehicles.inc (agent G): meshes, player's vehicle, parked cars, traffic, trams, boats, people ====
-// Meshes are stored at 8x scale (vertex grid is 1/64 m, too coarse for bike tubes) and drawn with a 1/8 matrix.
 const float VH_S=8.f;
 Feel gFeel{};
-static bool vhNoCrank=false; static int vhQ=0;   // 0 full detail, 1 middle
+static bool vhNoCrank=false; static int vhQ=0;
 struct VhM{ Mesh m; v3 O{0,0,0};
-  uint32_t vt(v3 p,v3 n,uint8_t mat,uint32_t c){return m.vert((p+O)*VH_S,n,mat,c,{fabsf(p.x+p.z)+.01f,fabsf(p.y)+.01f},255,mat==M_CARPAINT&&c==0xffffffff?2:0);}   // flag 2 = takes the tint
+  uint32_t vt(v3 p,v3 n,uint8_t mat,uint32_t c){return m.vert((p+O)*VH_S,n,mat,c,{fabsf(p.x+p.z)+.01f,fabsf(p.y)+.01f},255,mat==M_CARPAINT&&c==0xffffffff?2:0);}
   void tr(uint32_t a,uint32_t b,uint32_t c,v3 n){ auto P=[&](uint32_t k){auto&q=m.v[k].a;return v3{(float)q.x,(float)q.y,(float)q.z};}; v3 g=cross(P(b)-P(a),P(c)-P(a)); if(dot(g,g)<1e-3f)return; if(dot(g,n)<0)m.tri(a,c,b);else m.tri(a,b,c);}
   void grid(const std::vector<v3>&p,int nu,int nv,uint8_t mat,uint32_t col,bool wrapV=false){
     v3 cen{0,0,0};for(auto&q:p)cen+=q;cen*=1.f/p.size(); std::vector<v3> n(p.size()); float sg=0;
@@ -18,13 +16,10 @@ struct VhM{ Mesh m; v3 O{0,0,0};
   void bm(const m4&t,v3 h,uint8_t mat,uint32_t col){v3 p[8];for(int i=0;i<8;i++)p[i]=mulP(t,{i&1?h.x:-h.x,i&2?h.y:-h.y,i&4?h.z:-h.z});
     static const int f[6][4]={{1,0,2,3},{4,5,7,6},{5,1,3,7},{0,4,6,2},{2,6,7,3},{0,1,5,4}};for(auto&k:f)q(p[k[0]],p[k[1]],p[k[2]],p[k[3]],mat,col);}
   void t(v3 a,v3 b,float r,uint8_t mat,uint32_t col,int seg=6){size_t k=m.v.size();m.tube((a+O)*VH_S,(b+O)*VH_S,r*VH_S,seg,mat,col);if(mat==M_CARPAINT&&col==0xffffffff)for(;k<m.v.size();k++)m.v[k].a.flags=2;}
-  // surface of revolution, profile (radius, offset along axis); axis 0=x 1=y 2=z
   void rev(int ax,v3 c,std::vector<v2> pr,int seg,uint8_t mat,uint32_t col){std::vector<v3>p;for(auto&k:pr)for(int s=0;s<=seg;s++){float a=2*PI*s/seg,x=k.x*cosf(a),y=k.x*sinf(a);p.push_back(c+(ax==0?v3{k.y,x,y}:ax==1?v3{x,k.y,y}:v3{x,y,k.y}));}grid(p,(int)pr.size(),seg+1,mat,col,true);}
   void disc(v3 c,v3 n,float r,int seg,uint8_t mat,uint32_t col){v3 x=norm(cross(fabsf(n.y)>.9f?v3{1,0,0}:v3{0,1,0},n)),y=cross(n,x);uint32_t k=vt(c,n,mat,col);for(int s=0;s<=seg;s++){float a=2*PI*s/seg;vt(c+(x*cosf(a)+y*sinf(a))*r,n,mat,col);}for(int s=0;s<seg;s++)tr(k,k+1+s,k+2+s,n);}
-  // quads on the front (s=-1) / rear (s=+1) face and mirrored side panels
   void fb(float s,float x0,float x1,float y0,float y1,float z,uint8_t mat,uint32_t col){if(s<0)q({x1,y0,z},{x0,y0,z},{x0,y1,z},{x1,y1,z},mat,col);else q({x0,y0,z},{x1,y0,z},{x1,y1,z},{x0,y1,z},mat,col);}
   void sd(float x,float z0,float z1,float y0,float y1,uint8_t mat,uint32_t col){q({x,y0,z1},{x,y0,z0},{x,y1,z0},{x,y1,z1},mat,col);q({-x,y0,z0},{-x,y0,z1},{-x,y1,z1},{-x,y1,z0},mat,col);}
-  // rounded box lofted along z; rake pushes the top of the front face back
   void rb(float z0,float z1,float w,float y0,float y1,float r,float re,uint8_t mat,uint32_t col,int cs=3,float rake=0){ std::vector<v3>p; int nv=0; int ne=cs>1?4:2; float h=(y1-y0)*.5f,cy=(y0+y1)*.5f;
     auto ring=[&](float z,float k,float ins){float W=w-ins,H=h-ins,R=std::min(r,std::min(W,H)); nv=0; for(int q=0;q<4;q++)for(int j=0;j<=cs;j++){float a=(q+(float)j/cs)*PI*.5f;float sx=(q==0||q==3)?1:-1,sy=q<2?1:-1;v3 v{(sx*(W-R)+cosf(a)*R)*k,cy+(sy*(H-R)+sinf(a)*R)*k,z};if(rake>0)v.z+=rake*saturate((v.y-y0)/(y1-y0))*saturate(1-(z-z0)/(rake*2.5f));p.push_back(v);nv++;} p.push_back(p[p.size()-nv]);nv++;};
     ring(z0,0,re);int nu=1;for(int j=0;j<ne;j++){float a=PI*.5f*j/(ne-1);ring(z0+re*(1-sinf(a)),1,re*(1-cosf(PI*.5f-a)));nu++;} if(rake>0){ring(z0+rake*2.5f,1,0);nu++;} for(int j=ne-1;j>=0;j--){float a=PI*.5f*j/(ne-1);ring(z1-re*(1-sinf(a)),1,re*(1-cosf(PI*.5f-a)));nu++;}ring(z1,0,re);nu++; grid(p,nu,nv,mat,col,true);}
@@ -41,17 +36,16 @@ struct VhM{ Mesh m; v3 O{0,0,0};
     for(int j=0;j<6;j++)for(int s=0;s<seg;s++){uint32_t a=b+j*(seg+1)+s,d=a+seg+1;float t=2*PI*(j+.5f)/6,u=2*PI*(s+.5f)/seg;v3 n{sinf(t),cosf(t)*cosf(u),cosf(t)*sinf(u)};tr(a,a+1,d+1,n);tr(a,d+1,d,n);}
     if(seg>=12){for(int k=0;k<(vhQ?8:22);k++){float a=2*PI*k/(vhQ?8:22);t(c+v3{k&1?.025f:-.025f,0,0},c+v3{0,cosf(a),sinf(a)}*(r-2*tr_),.0022f,M_CHROME,rgb(190,190,195),3);}rev(0,c,{{.025f,-.04f},{.025f,.04f}},8,M_CHROME,rgb(180,180,185));} }
 };
-// size and physics table
-struct VhSpec{const char*name;float hl,hw,h,wb,rw,tw,acc,vmax,grip,steer,cam;};   // half length, half width, height, wheelbase, wheel radius/width
+struct VhSpec{const char*name;float hl,hw,h,wb,rw,tw,acc,vmax,grip,steer,cam;};
 static const VhSpec vhSpec[VK_COUNT]={
  {"Bicycle",.9f,.3f,1.05f,1.05f,.34f,.02f,5.5f,12.5f,1.1f,.85f,3.6f},{"Cargo bike",1.25f,.4f,1.1f,1.75f,.30f,.03f,4.2f,10.5f,1.f,.85f,4.2f},{"E-scooter",.6f,.26f,1.15f,.85f,.12f,.03f,5.5f,11,1.f,.8f,3.4f},
  {"Scooter",.9f,.36f,1.1f,1.25f,.24f,.1f,6.5f,25,1.15f,.7f,4},{"Motorbike",1.05f,.38f,1.1f,1.42f,.32f,.14f,12.f,58,1.25f,.6f,4.2f},
  {"Trabant",1.78f,.75f,1.43f,2.02f,.27f,.15f,4.8f,34,.95f,.68f,5.6f},{"Compact",2.02f,.88f,1.46f,2.58f,.315f,.205f,7.f,54,1.1f,.64f,6},{"Saloon",2.38f,.92f,1.43f,2.85f,.335f,.225f,8.5f,66,1.15f,.62f,6.5f},
  {"Taxi",2.38f,.92f,1.43f,2.85f,.335f,.225f,7.8f,60,1.12f,.62f,6.5f},{"SUV",2.3f,.96f,1.7f,2.75f,.375f,.25f,7.5f,56,1.05f,.62f,6.8f},{"Van",2.75f,1.f,2.4f,3.4f,.35f,.22f,5.4f,44,.95f,.62f,7.8f},
  {"Truck",3.9f,1.2f,3.2f,4.4f,.46f,.28f,3.8f,31,.85f,.68f,10.5f},{"BVG bus 100",6.6f,1.27f,4.06f,6.f,.48f,.28f,3.2f,26,.85f,.8f,14},{"Tram M1",4.f,1.2f,3.45f,4,.32f,.12f,2.2f,20,1,.0f,15},{"Tour boat",11.f,2.4f,2.6f,10,0,0,1.9f,11.f,.12f,.0f,19}};
-void streetRideMesh(Mesh&m,int v); int streetRideVar();   // 41_street: the parked and shared bikes
-const int VH_NK=VK_COUNT+3;   // after the kinds: tram middle, compact variant 3, saloon variant 2
-struct VhMeshes{GpuMesh g[VH_NK][3],tr[VH_NK][3],body[VH_NK],bodyT[VH_NK],wh[VK_COUNT],mid[2],glow,crank;bool ok;}; static VhMeshes vhG;   // lod near/middle/far; tr = parts that keep their own colour
+void streetRideMesh(Mesh&m,int v); int streetRideVar();
+const int VH_NK=VK_COUNT+3;
+struct VhMeshes{GpuMesh g[VH_NK][3],tr[VH_NK][3],body[VH_NK],bodyT[VH_NK],wh[VK_COUNT],mid[2],glow,crank;bool ok;}; static VhMeshes vhG;
 static void vhSplit(const Mesh&m,GpuMesh&paint,GpuMesh&trim){Mesh o[2];std::vector<uint32_t> mp(m.v.size(),~0u);for(size_t i=0;i+2<m.i.size();i+=3){Mesh&d=o[m.v[m.i[i]].a.flags&2?0:1];for(int k=0;k<3;k++){uint32_t a=m.i[i+k];if(mp[a]==~0u){mp[a]=(uint32_t)d.v.size();d.v.push_back(m.v[a]);d.v.back().a.flags=0;}d.i.push_back(mp[a]);}}paint=o[0].i.empty()?0:rdUpload(o[0]);trim=o[1].i.empty()?0:rdUpload(o[1]);}
 
 static void vhLights(VhM&b,float s,float x,float y,float z,float rw,float rh,bool round_,int seg){uint32_t c=s<0?rgb(255,244,215):rgb(210,24,18);for(int k=-1;k<=1;k+=2){if(round_){b.rev(2,{k*x,y,z},{{rw*1.18f,-s*.05f},{rw*1.15f,s*.02f},{rw,s*.02f}},seg,M_CHROME,rgb(210,210,212));b.disc({k*x,y,z+s*.018f},{0,0,s},rw,seg,M_EMISSIVE,c);}else {if(s<0){b.bx({k*x,y,z},{rw,rh,.035f},M_CHROME,rgb(225,226,230));b.bx({k*x,y-rh*.8f,z-.03f},{rw*.9f,.008f,.012f},M_EMISSIVE,rgb(200,206,215));}else{b.bx({k*x,y,z},{rw,rh,.03f},M_CARPAINT,rgb(150,10,10));b.bx({k*x,y+rh*.45f,z+.004f},{rw,rh*.16f,.03f},M_CARPAINT,rgb(220,110,20));}}}}
@@ -65,13 +59,13 @@ static void vhCarBody(VhM&b,int kind,const VhCar&c,int lod,bool wheels){ const V
     zs.erase(std::unique(zs.begin(),zs.end(),[](float a,float b){return fabsf(a-b)<.012f;}),zs.end());}
   std::vector<v3>p; int nv=0; float er=c.box>.5f?.12f:.3f;
   for(float z:zs){ if(z<-L||z>L)continue; float d=L-fabsf(z),k=d<er?sqrtf(std::max(0.f,1-(1-d/er)*(1-d/er))):1,u=fabsf(z)/L; float w=W*(1-.05f*u*u*u*u)*(c.box>.5f?.94f+.06f*k:.86f+.14f*k),yt=top(z),yb=c.yb+.1f*(1-k); yt=lerp(lerp(yb,yt,c.box>.5f?.9f:.86f),yt,k);
-    if(!lod)for(float zc:{zf,zr}){float q=R*R-(z-zc)*(z-zc);if(q>0)yb=std::max(yb,s.rw+sqrtf(q));}
+    if(!lod)for(float zc:{zf,zr}){float q=R*R-(z-zc)*(z-zc);if(q>0)yb=std::max(yb,s.rw+sqrtf(std::max(0.f,q)));}
     float hh=yt-c.yb,sh=c.box>.5f?.965f:.9f; v2 hp[8]={{.95f*w,c.yb},{.99f*w,c.yb+.1f*hh},{w,c.yb+.5f*hh},{.99f*w,c.yb+.74f*hh},{.965f*w,c.yb+.9f*hh},{sh*w,yt-.012f},{.5f*w,yt+.02f},{0,yt+.03f}}; int sel[8]={0,1,2,3,4,5,6,7},n=8; if(lod){int q[5]={0,2,4,5,7};n=5;memcpy(sel,q,sizeof q);}
     auto P=[&](int i,float sx){v2 h=hp[sel[i]];return v3{h.x*sx,std::max(h.y,std::min(yb,yt-.03f)),z};}; nv=0;for(int i=0;i<n;i++)p.push_back(P(i,1)),nv++;for(int i=n-2;i>=0;i--)p.push_back(P(i,-1)),nv++; }
   int nu=(int)p.size()/nv; size_t v0=b.m.v.size(); b.grid(p,nu,nv,M_CARPAINT,c.col); if(!lod)for(;v0<b.m.v.size();v0++){auto&q=b.m.v[v0];float y=q.a.y/(64*VH_S),k=saturate((y-c.yb)/.26f);uint32_t a=q.rgba;q.rgba=rgb((int)((a&255)*lerp(.62f,1,k)),(int)((a>>8&255)*lerp(.58f,1,k)),(int)((a>>16&255)*lerp(.52f,1,k)));q.a.ao=(uint8_t)lerp(120,255,k);}
   for(int e=0;e<2;e++){float sg=e?1.f:-1.f;v3*r=&p[(e?nu-1:0)*nv];v3 ce{0,0,0};for(int i=0;i<nv;i++)ce+=r[i];ce*=1.f/nv;v3 n{0,0,sg};uint32_t k=b.vt(ce,n,M_CARPAINT,c.col);for(int i=0;i<nv;i++)b.vt(r[i],n,M_CARPAINT,c.col);for(int i=0;i<nv;i++)b.tr(k,k+1+i,k+1+(i+1)%nv,n);}
   b.bx({0,c.yb+.13f,0},{W*.62f,.14f,L*.93f},M_FLAT,rgb(18,18,20)); if(!lod)for(float zc:{zf,zr})b.bx({0,s.rw+.1f,zc},{W*.66f,s.rw,R},M_FLAT,rgb(14,14,15));
-  if(!lod)for(int k=-1;k<=1;k+=2)for(float zc:{zf,zr}){ // wheel housings
+  if(!lod)for(int k=-1;k<=1;k+=2)for(float zc:{zf,zr}){
       std::vector<v3>g;int m=vhQ?6:12;for(int i=0;i<=m;i++){float a=PI*i/m*1.12f-.06f*PI;v3 o{0,s.rw+sinf(a)*R*1.0f,zc-cosf(a)*R};g.push_back(o+v3{k*(W-.012f),0,0});g.push_back(o+v3{k*(W-.4f),0,0});}
       uint32_t q=(uint32_t)b.m.v.size();for(int i=0;i<=m;i++)for(int j=0;j<2;j++)b.vt(g[i*2+j],norm(v3{0,s.rw-g[i*2].y,zc-g[i*2].z}),M_FLAT,rgb(16,16,17));for(int i=0;i<m;i++){v3 n=norm(v3{0,s.rw-g[i*2].y,zc-g[i*2].z});b.tr(q+i*2,q+i*2+1,q+i*2+3,n);b.tr(q+i*2,q+i*2+3,q+i*2+2,n);}
       if(!vhQ)for(int i=1;i<m;i++)b.t(g[i*2-2]+v3{k*.006f,0,0},g[i*2]+v3{k*.006f,0,0},.013f,kind==VK_SUV?M_RUBBER:M_CARPAINT,kind==VK_SUV?rgb(30,30,32):c.col,4);}
@@ -87,7 +81,7 @@ static void vhCarBody(VhM&b,int kind,const VhCar&c,int lod,bool wheels){ const V
   p.clear();float rk[6]={1.02f,1.03f,.98f,.86f,.5f,0},ry[6]={-.078f,-.05f,-.022f,-.004f,.01f,.014f};nl=0;for(int j=0;j<6;j++){if(lod&&(j==0||j==2||j==4))continue;nl++;for(int i=0;i<=ns;i++){v3 q=gp(2*PI*(i+(lod?.5f:0))/ns,1);float zc=(c.zB+c.zC)*.5f;p.push_back({q.x*rk[j],c.roof+ry[j],zc+(q.z-zc)*rk[j]});}}b.grid(p,nl,ns+1,M_CARPAINT,kind==VK_TRABANT?rgb(226,222,206):c.col,true);
   if(!lod){ for(int k=0;k<2;k++){auto A=[&](float a){return k?PI-a:a;}; arc(A(-.5f),A(-.72f),0,1,2,4,.006f,M_CARPAINT,c.col);arc(A(.5f),A(.95f),0,1,3,4,.007f,M_CARPAINT,c.col);arc(A(-.03f),A(.03f),0,1,1,3,.005f,M_FLAT,dk);}
     for(int k=0;k<2;k++){auto A=[&](float a){return k?PI-a:a;};arc(A(-.55f),A(.55f),0,.05f,8,1,.012f,M_RUBBER,dk);arc(A(-.55f),A(.55f),.95f,1,8,1,.008f,M_RUBBER,dk);} arc(-PI+.7f,-.7f,0,.07f,8,1,.006f,M_RUBBER,dk);arc(.95f,PI-.95f,0,.06f,8,1,.006f,M_RUBBER,dk);
-    for(int k=-1;k<=1;k+=2)arc(PI*.5f+k*.38f-.12f,PI*.5f+k*.38f+.12f,.05f,.62f,3,2,.003f,M_CARGLASS,rgb(190,190,196));   // head rests behind the rear window
+    for(int k=-1;k<=1;k+=2)arc(PI*.5f+k*.38f-.12f,PI*.5f+k*.38f+.12f,.05f,.62f,3,2,.003f,M_CARGLASS,rgb(190,190,196));
     float zm=(c.zA+c.zD)*.5f; for(float z:{c.zA+.1f,zm,c.zD-.2f})if(fabsf(z-zr)>R+.02f&&fabsf(z-zf)>R+.02f)b.sd(W*1.003f,z-.005f,z+.005f,c.yb+.1f,c.belt-.06f,M_FLAT,dk);
     b.sd(W*1.004f,zf+R+.03f,zr-R-.03f,c.yb-.02f,c.yb+.075f,M_RUBBER,rgb(32,32,33)); if(!vhQ){
       b.sd(W*1.003f,c.zA+.1f,zr-R*.9f,c.yb+.098f,c.yb+.106f,M_FLAT,dk);
@@ -96,7 +90,6 @@ static void vhCarBody(VhM&b,int kind,const VhCar&c,int lod,bool wheels){ const V
         for(float z=-L+.3f;z<c.zA-.05f;z+=.2f)b.t({k*W*.74f,top(z)+.004f,z},{k*W*.74f,top(std::min(z+.2f,c.zA))+.004f,std::min(z+.2f,c.zA)},.006f,M_FLAT,dk,3);
         v3 w0=gp(-PI*.5f+k*.1f-.35f,.02f),w1=gp(-PI*.5f+k*.1f+.35f,.12f);w0.z-=.02f;w1.z-=.025f;b.t(w0,w1,.008f,M_RUBBER,dk,4);}
       b.t({-W*.74f,top(-L+.3f)+.006f,-L+.3f},{W*.74f,top(-L+.3f)+.006f,-L+.3f},.006f,M_FLAT,dk,3);b.t({W*.3f,c.roof,c.zC-.1f},{W*.3f,c.roof+.16f,c.zC+.05f},.006f,M_RUBBER,dk,3);
-      // cabin seen through the clear side windows
       float cb=c.belt+.03f,hh=c.roof-c.belt; b.bx({0,cb-.03f,(c.zA+c.zD)*.5f},{W*.82f,.036f,(c.zD-c.zA)*.5f-.12f},M_FLAT,rgb(20,20,22));b.bx({0,c.roof-.085f,(c.zB+c.zC)*.5f},{c.wr*.97f,.01f,(c.zC-c.zB)*.49f},M_CLOTH,rgb(120,116,108));
       b.rb(c.zA+.2f,c.zA+.62f,W*.76f,cb-.05f,cb+.07f,.05f,.06f,M_RUBBER,rgb(44,44,46),2);uint32_t se=kind==VK_TRABANT?rgb(116,100,78):kind==VK_TAXI?rgb(38,38,40):rgb(56,56,60);
       for(int k=-1;k<=1;k+=2){b.O={k*W*.42f,0,0};float z=zm-.02f;b.rb(z,z+.15f,.23f,cb-.02f,cb+hh*.42f,.07f,.05f,M_CLOTH,se,3);b.rb(z+.02f,z+.12f,.12f,cb+hh*.46f,cb+hh*.74f,.05f,.04f,M_CLOTH,se,3);b.rb(c.zC-.12f,c.zC+.02f,.27f,cb-.02f,cb+hh*.4f,.07f,.05f,M_CLOTH,se,2);b.O={0,0,0};}
@@ -157,8 +150,8 @@ static void vhBuild(VhM&b,int kind,int lod,bool wheels){ const VhSpec&s=vhSpec[k
   }else if(kind==VK_TRAM){ b.rb(-L,L,W,.28f,3.3f,.24f,.1f,M_CARPAINT,YE,cs,.55f);b.sd(W+.008f,-L+1.25f,L-.25f,1.25f,2.6f,M_CARGLASS,GL);b.q({W*.86f,1.15f,-L+.14f},{-W*.86f,1.15f,-L+.14f},{-W*.84f,2.55f,-L+.4f},{W*.84f,2.55f,-L+.4f},M_CARGLASS,GL);b.q({W*.7f,2.66f,-L+.41f},{-W*.7f,2.66f,-L+.41f},{-W*.7f,3.f,-L+.47f},{W*.7f,3.f,-L+.47f},M_FLAT,K);vhLights(b,-1,W*.72f,.8f,-L+.05f,.13f,.08f,false,8);
     if(!lod){textMesh(b.m,v3{0,2.84f,-L+.4f}*VH_S,{0,0,-1},.24f*VH_S,rgb(255,176,40),"M1");for(float z=-L+2.6f;z<L-.5f;z+=1.35f)b.sd(W+.014f,z-.03f,z+.03f,1.25f,2.6f,M_FLAT,K);b.sd(W+.004f,-L+.6f,L-.12f,.29f,.66f,M_RUBBER,rgb(34,34,36));for(float z=-L+2.f;z<L-.5f;z+=.8f){b.sd(W+.01f,z-.18f,z+.18f,1.25f,1.62f,M_CARGLASS,rgb(200,190,90));b.sd(W+.011f,z-.1f,z+.1f,1.66f,1.92f,M_CARGLASS,rgb(235,190,160));}b.sd(W+.012f,-L+2.7f,-L+3.9f,.4f,2.6f,M_CARGLASS,rgb(30,36,40));b.sd(W+.016f,-L+3.29f,-L+3.32f,.4f,2.6f,M_FLAT,K);b.fb(-1,-.35f,.35f,.42f,.6f,-L-.01f,M_FLAT,K);} b.bx({0,3.38f,.6f},{W*.7f,.12f,L*.6f},M_METAL,rgb(150,150,150));b.bx({0,.3f,0},{W*.8f,.2f,L*.85f},M_FLAT,K);b.rb(L-.1f,L+.28f,W*.9f,.45f,3.15f,.1f,.02f,M_RUBBER,K,1);
     if(wheels)for(int k=-1;k<=1;k+=2)for(float z:{-.9f,.9f})b.wheel({k*.72f,s.rw,z},s.rw,.12f,lod?6:14,(float)k,false);
-  }else{ // boat: hull loft, deck, benches, canopy
-    int n=lod?7:20,mv=lod?5:9;std::vector<v3>p,dk;auto hw=[&](float t){return W*(t<.3f?powf(t/.3f,.55f):1-.12f*smoothstep(.75f,1,t));};for(int i=0;i<n;i++){float t=(float)i/(n-1),z=-L+2*L*t,w=std::max(.03f,hw(t)),y=1.f+.45f*(1-smoothstep(0,.35f,t));for(int j=0;j<mv;j++){float a=PI*j/(mv-1);float q=sinf(a);p.push_back({cosf(a)*w*(1-.0f*q),y-powf(q,.6f)*(y+.55f),z+(t<.1f?q*.9f:0)});}}b.grid(p,n,mv,M_CARPAINT,WH);
+  }else{
+    int n=lod?7:20,mv=lod?5:9;std::vector<v3>p,dk;auto hw=[&](float t){return W*(t<.3f?powf(t/.3f,.55f):1-.12f*smoothstep(.75f,1,t));};for(int i=0;i<n;i++){float t=(float)i/(n-1),z=-L+2*L*t,w=std::max(.03f,hw(t)),y=1.f+.45f*(1-smoothstep(0,.35f,t));for(int j=0;j<mv;j++){float a=PI*j/(mv-1);float q=sinf(a);p.push_back({cosf(a)*w*(1-.0f*q),y-powf(std::max(0.f,q),.6f)*(y+.55f),z+(t<.1f?q*.9f:0)});}}b.grid(p,n,mv,M_CARPAINT,WH);
     for(int i=0;i+1<n;i++){float t=(float)i/(n-1),u=(float)(i+1)/(n-1),z=-L+2*L*t,zz=-L+2*L*u,w=std::max(.03f,hw(t)),x=std::max(.03f,hw(u));b.q({-w,.85f,z},{-x,.85f,zz},{x,.85f,zz},{w,.85f,z},M_WOOD,rgb(190,160,120));}
     b.fb(1,-W*.85f,W*.85f,-.3f,1.f,L,M_CARPAINT,WH);if(!lod)for(int i=0;i+1<n;i++){float t=(float)i/(n-1),u=(float)(i+1)/(n-1);auto g=[&](float t,int k){return v3{k*hw(t),1.f+.45f*(1-smoothstep(0,.35f,t)),-L+2*L*t};};for(int k=-1;k<=1;k+=2){b.t(g(t,k),g(u,k),.05f,M_CARPAINT,rgb(30,60,120),5);b.t(g(t,k)+v3{0,.45f,0},g(u,k)+v3{0,.45f,0},.018f,M_CHROME,rgb(210,210,210),4);b.t(g(t,k),g(t,k)+v3{0,.45f,0},.014f,M_CHROME,rgb(210,210,210),4);}}
     b.rb(-L*.42f,L*.8f,W*.88f,2.5f,2.62f,.05f,.05f,M_CARPAINT,WH,lod?1:2);for(int i=0;i<(lod?2:6);i++)for(int k=-1;k<=1;k+=2){float z=lerp(-L*.4f,L*.78f,i/(lod?1.f:5.f));b.t({k*W*.84f,.85f,z},{k*W*.84f,2.52f,z},.03f,M_CHROME,rgb(215,215,215),lod?3:6);}
@@ -173,11 +166,10 @@ static void vhMeshInit(){ if(vhG.ok)return; for(int k=0;k<VK_COUNT;k++)vhWN[k]=m
   for(int q=0;q<2;q++){int k=q?VK_SALOON:VK_COMPACT,n=VK_COUNT+1+q,var=q?2:3;for(int l=0;l<3;l++){Mesh m;if(!vhMd(k,l,true,m,var)){vhG.g[n][l]=vhG.g[k][l];vhG.tr[n][l]=vhG.tr[k][l];continue;}if(l<2)vhSplit(m,vhG.g[n][l],vhG.tr[n][l]);else{for(auto&z:m.v)z.a.flags=0;vhG.g[n][l]=rdUpload(m);}}Mesh m;if(vhMd(k,0,false,m,var))vhSplit(m,vhG.body[n],vhG.bodyT[n]);else vhG.body[n]=vhG.body[k],vhG.bodyT[n]=vhG.bodyT[k];}
   for(int l=0;l<2;l++){VhM b;vhTramMid(b,l);vhG.mid[l]=rdUpload(b.m);} {VhM b;b.bx({0,0,0},{.085f,.032f,.012f},M_EMISSIVE,rgb(255,255,255));vhG.glow=rdUpload(b.m);} {VhM b;for(int k=-1;k<=1;k+=2){b.t({k*.06f,0,0},{k*.07f,k*-.16f,0},.011f,M_CHROME,rgb(200,200,205),6);b.bx({k*.12f,k*-.16f,0},{.05f,.011f,.042f},M_RUBBER,rgb(26,26,28));}for(int i=0;i<5;i++){float a=i*2*PI/5;b.t({.06f,0,0},{.06f,cosf(a)*.085f,sinf(a)*.085f},.007f,M_METAL,rgb(120,120,122),4);}vhG.crank=rdUpload(b.m);} vhG.ok=true; }
 
-// ---- world state ----
 enum{VH_NONE,VH_PARKED,VH_AI,VH_PLAYER};
-struct VhV{uint8_t st,kind;uint32_t tint;v3 p,pp,v;float yaw,pyaw,spd;int road,idx,dir;float s,off,wait,ign;v2 j[5];uint8_t haz,brk;int8_t ind;uint8_t var,ride;float crank;};   // ride: 1 + model of 41_street, 0 = own mesh
-static bool vhEbike(const VhV&v){if(v.ride)return v.ride==4||v.ride==5; int R=v.tint&255,G=v.tint>>8&255,B=v.tint>>16&255;return v.kind==VK_BICYCLE&&G>150&&G>R*1.35f&&G>B*1.35f;}   // Lime / Bolt green = electric assist
-static int vhLook(const VhV&v){return v.var&&v.kind==VK_COMPACT?VK_COUNT+1:v.var&&v.kind==VK_SALOON?VK_COUNT+2:v.kind;}   // j: tram joints
+struct VhV{uint8_t st,kind;uint32_t tint;v3 p,pp,v;float yaw,pyaw,spd;int road,idx,dir;float s,off,wait,ign;v2 j[5];uint8_t haz,brk;int8_t ind;uint8_t var,ride;float crank;};
+static bool vhEbike(const VhV&v){if(v.ride)return v.ride==4||v.ride==5; int R=v.tint&255,G=v.tint>>8&255,B=v.tint>>16&255;return v.kind==VK_BICYCLE&&G>150&&G>R*1.35f&&G>B*1.35f;}
+static int vhLook(const VhV&v){return v.var&&v.kind==VK_COMPACT?VK_COUNT+1:v.var&&v.kind==VK_SALOON?VK_COUNT+2:v.kind;}
 const int VH_TRAF=36,VH_AITRAM=2,VH_DYN=64,VH_PED=60,VH_TM=4;
 static std::vector<VhV> vhV; static std::vector<int> vhLive,vhTb,vhTr,vhTa,vhTn,vhRoads,vhSig; static int vhCur=-1,vhTick,vhSpawnI; static Rng vhRng{77};
 struct VhNode{int64_t k;int r,i;}; static std::vector<VhNode> vhNodes;
@@ -196,7 +188,6 @@ static VhV vhMk(int kind,v3 p,float yaw,uint32_t h){VhV v{};v.st=VH_PARKED;v.kin
 static int vhCarKind(float f){return f<.06f?VK_TRABANT:f<.38f?VK_COMPACT:f<.66f?VK_SALOON:f<.88f?VK_SUV:f<.98f?VK_VAN:VK_TAXI;}
 static bool vhFree(v3 p,float r){v3 q=p;q.y=.05f;if(mapWater(p.x,p.z))return false;mapPush(q,r,1.5f);return fabsf(q.x-p.x)+fabsf(q.z-p.z)<.02f;}
 static void vhTrainSet(VhV&v,v2 front,v2 d){for(int i=0;i<=VH_TM;i++)v.j[i]=front-d*(8.2f*i);v.p=v.pp=vhV3(front-d*4.1f);v.yaw=v.pyaw=yawOf(vhV3(d));}
-// follow road graph. want: steering preference (-1..1), 2 = random
 static bool vhAdv(int&road,int&idx,int&dir,float&s,float dist,bool tram,float want){ for(int g=0;g<40;g++){ const Road&r=gMap.r[road]; int nx=idx+dir; if(nx<0||nx>=r.n)return false; v2 a=r.p[idx],b=r.p[nx];float L=len(b-a); if(s+dist<L){s+=dist;return true;} dist-=L-s;s=0;idx=nx; v2 d=norm(b-a); bool end=idx+dir<0||idx+dir>=r.n;
     if(!end&&!tram&&(want!=2||vhRng.f()>.25f))continue; if(!end&&tram&&fabsf(want)<.3f)continue;
     VhNode k{vhKey(b),0,0};auto it=std::lower_bound(vhNodes.begin(),vhNodes.end(),k,[](const VhNode&x,const VhNode&y){return x.k<y.k;}); int bR=-1,bI=0,bD=0;float bs=-1e9f;
@@ -220,9 +211,8 @@ void vehInit(){ vhMeshInit(); vhCur=-1;vhTick=0;vhSpawnI=0;vhP=VhPl{};vhRng.s=77
       acc=std::max(2.6f,acc-L); } }
   auto clear=[&](v3 p,float r,size_t keep){for(size_t i=VH_DYN;i<vhV.size();i++)if(i!=keep&&vhV[i].st&&vhV[i].kind>=VK_TRABANT&&vhV[i].kind<VK_TRAM&&len(vhV[i].p-p)<r+vhSpec[vhV[i].kind].hl)vhV[i].st=VH_NONE;};
   for(auto&n:gMap.n)if(n.kind==ND_STATION){int c=0;for(size_t i=VH_DYN;i<vhV.size()&&c<3;i++)if(vhV[i].st&&vhV[i].kind>=VK_COMPACT&&vhV[i].kind<=VK_SUV&&len(v2{vhV[i].p.x,vhV[i].p.z}-n.p)<60){vhV[i].kind=VK_TAXI;vhV[i].tint=0xffffffff;c++;}}
-  // every kind near each start
-  v2 st[2]={gMapId?geo(1,52.4990,13.4183):geo(0,52.5186,13.3995),geo(0,52.5219,13.4132)}; std::vector<v3> used;
-  for(int a=0;a<(gMapId?1:2);a++){ v2 c=st[a]; for(int k=0;k<VK_TRAM;k++){ bool done=false; float r=vhSpec[k].hl;
+  const v2 hubs[MAP_N]={geo(0,52.5186,13.3995),geo(1,52.4990,13.4183),geo(2,52.4770,13.4222),geo(3,52.5148,13.3530)}; const v2 second[MAP_N]={geo(0,52.5219,13.4132),hubs[1],geo(2,52.47625,13.39330),geo(3,52.51645,13.37500)}; v2 st[2]={hubs[gMapId],second[gMapId]}; std::vector<v3> used;
+  for(int a=0;a<(gMapId==MAP_KREUZBERG?1:2);a++){ v2 c=st[a]; const int kinds=a&&gMapId>=MAP_TEMPELHOF?VK_VESPA:VK_TRAM; for(int k=0;k<kinds;k++){ bool done=false; float r=vhSpec[k].hl;
       if(k>=VK_TRABANT){int bi=-1;float bd=115;for(size_t i=VH_DYN;i<vhV.size();i++){if(!vhV[i].st||vhV[i].kind<VK_TRABANT||vhV[i].kind>VK_TAXI)continue;float d=len(v2{vhV[i].p.x,vhV[i].p.z}-c);if(d>=bd)continue;bool ok=true;for(v3 u:used)if(len(u-vhV[i].p)<r+5){ok=false;break;}if(ok)bd=d,bi=(int)i;}
         if(bi>=0){v3 p=vhV[bi].p;clear(p,r+.6f,bi);float y=vhV[bi].yaw;vhV[bi]=vhMk(k,p,y,k*7+a);used.push_back(p);done=true;}}
       for(int t=0;t<240&&!done;t++){float an=(k*2.4f+t*2.39996f),rr=(k<VK_TRABANT?9.f:26.f)+t*.36f;v3 p{c.x+cosf(an)*rr,0,c.y+sinf(an)*rr};float yw=an;bool ok=true;for(v3 u:used)if(len(u-p)<r+3.5f)ok=false;for(float o:{-1.f,0.f,1.f})if(ok&&!vhFree(p+yawFwd(yw)*(o*(r-.3f)),vhSpec[k].hw+.3f))ok=false;if(!ok)continue;
@@ -248,7 +238,7 @@ float vehLookAhead(int i){return !vhOk(i)||i!=vhCur?0:clampf(vhP.steer*(.5f+.02f
 void vehTintSet(int v,uint32_t c) { if(!vhOk(v))return; VhV&u=vhV[v]; u.tint=c; int k=streetRideVar(); if(k>=0&&k<7&&(u.kind==VK_BICYCLE||u.kind==VK_ESCOOTER)&&(k>=5)==(u.kind==VK_ESCOOTER))u.ride=(uint8_t)(k+1); }
 static GpuMesh vhRideMesh(int ride){static GpuMesh g[7];int k=ride-1;if(!g[k]){Mesh m;streetRideMesh(m,k);g[k]=rdUpload(m);}return g[k];}
 static uint32_t vhRideTint(const VhV&v){return v.ride>=4?0xffffffff:v.tint;}
-float vehCrank(int i){return vhOk(i)?vhV[i].crank:0;}   // pose 2 phase for personDraw, runs backwards so that the upper pedal moves forward
+float vehCrank(int i){return vhOk(i)?vhV[i].crank:0;}
 float vehRpm(int i){ if(!vhOk(i))return 0; float v=vehSpeed(i)/vhSpec[vhV[i].kind].vmax; if(i==vhCur&&vhV[i].kind<VK_TRAM)return saturate(.14f+.86f*vhP.rpm); int k=vhV[i].kind; if(k<=VK_ESCOOTER||k>=VK_TRAM)return saturate(v); float g=v*4.5f,f=g-floorf(g); return saturate(.16f+(v<.02f?0:.22f+.55f*f)*(.75f+.25f*v)+(i==vhCur?.12f*gIn.gas:0)); }
 static float vhDist(const VhV&v,v3 p){v3 d=p-v.p;const VhSpec&s=vhSpec[v.kind];float x=std::max(0.f,fabsf(dot(d,yawRight(v.yaw)))-s.hw),z=std::max(0.f,fabsf(dot(d,yawFwd(v.yaw)))-s.hl);return sqrtf(x*x+z*z);}
 int vehNear(v3 p,float r){ int b=-1;float bd=r; auto t=[&](int i){VhV&v=vhV[i];if(!v.st||i==vhCur)return;if(fabsf(v.p.y-p.y)>(v.kind==VK_BOAT?5.f:2.5f))return;float d=vhDist(v,p)-(v.kind==VK_BOAT?3.f:v.kind<=VK_MOTORBIKE?.7f:0);if(d<bd)bd=d,b=i;}; for(int i=0;i<VH_DYN&&i<(int)vhV.size();i++)t(i);for(int i:vhLive)if(i>=VH_DYN)t(i);return b; }
@@ -260,22 +250,21 @@ void vehExit(){ if(vhCur<0||vhCur>=(int)vhV.size()){vhCur=-1;return;} VhV&v=vhV[
   gPl.p=best;gPl.v={0,0,0};gPl.yaw=v.yaw;gPl.speed=0;gPl.veh=-1;if(std::find(vhLive.begin(),vhLive.end(),vhCur)==vhLive.end())vhLive.push_back(vhCur);vhCur=-1; }
 
 static void vhTramPull(VhV&v,v2 f){v.j[0]=f;for(int i=1;i<=VH_TM;i++){v2 d=norm(v.j[i-1]-v.j[i]);v.j[i]=v.j[i-1]-d*8.2f;}v2 c=(v.j[0]+v.j[1])*.5f;v.p=vhV3(c);v.yaw=yawOf(vhV3(v.j[0]-v.j[1]));}
-struct VhChar{float hz,zeta,hcg,rear,gf,gr,shift;int gears;};   // spring Hz, damping, centre of gravity, rear drive share, grip front/rear, shift time, gears
+struct VhChar{float hz,zeta,hcg,rear,gf,gr,shift;int gears;};
 static const VhChar vhChar[VK_COUNT]={{3.2f,.5f,.3f,1,1,1,0,1},{2.4f,.35f,.3f,1,1,1,0,1},{4,.4f,.25f,1,1,1,0,1},{2.f,.35f,.35f,1,1,1,0,1},{1.9f,.4f,.42f,1,1,1,.11f,6},
  {1.75f,.2f,.55f,0,.97f,1.05f,.34f,4},{1.75f,.4f,.5f,0,1,1.05f,.2f,6},{1.9f,.45f,.48f,1,1.03f,1.02f,.14f,7},{1.15f,.24f,.58f,1,1,1.04f,.24f,6},{1.45f,.32f,.68f,.55f,1,1.05f,.2f,6},{1.2f,.22f,.95f,1,1,1.06f,.28f,5},{1.15f,.24f,1.2f,1,1,1.1f,.45f,6},{.95f,.22f,1.35f,1,1,1.12f,.42f,5},{1,1,1,0,1,1,0,1},{1,1,1,0,1,1,0,1}};
 static void vhTrick(const char*t,int pts){snprintf(gTrick,64,"%s  +%d",t,pts);gTrickT=1.8f;gScore+=pts;}
 static void vhFeel(const VhV&v,float rpm,float load,float slip,float surf,float spd,bool gnd){gFeel.rpm=saturate(rpm);gFeel.load=load;gFeel.slip=slip;gFeel.surf=surf;gFeel.speed=spd;gFeel.steer=vhP.steer;gFeel.gear=vhP.gear+1;gFeel.kind=v.kind;gFeel.ground=gnd;}
-// ---- jumping: full-charge height per kind, tricks turn the drawn body only, so the physics always lands on its wheels ----
 static const float vhHopH[VK_COUNT]={1.1f,1.1f,.9f,1.f,1.6f,2.2f,1.6f,1.4f,1.4f,1.7f,1.2f,.8f,.9f,.35f,1.3f};
 static float vhHopV(int k,float G){return sqrtf(2*G*vhHopH[k]*clampf(gIn.hop,.25f,1.f));}
-static void vhAir(VhPl&P,int kind,float tLand,float dt){ // tt 1 spin 2 barrel roll / no-hander 3 back flip 4 front flip
+static void vhAir(VhPl&P,int kind,float tLand,float dt){
   if(P.tt){P.tp+=dt/P.td;if(P.tp>=1){if(!P.tum){P.tn++;P.tl=P.tt;}P.tt=0;P.tp=0;P.tum=false;}}
   else if(tLand>0&&dot(gIn.flick,gIn.flick)>.2f){v2 q=gIn.flick;P.tt=fabsf(q.x)>fabsf(q.y)?(q.x<0?1:2):kind>=VK_TRUCK?2:(q.y>0?3:4);P.tp=0;P.tum=tLand<.3f;P.td=P.tum?.6f:std::min(tLand-.05f,kind>=VK_TRUCK?.8f:.62f);} }
 static void vhLand(VhPl&P,int kind,float air,bool scored){ char t[56]; int pts=(int)(air*150); bool two=kind<=VK_MOTORBIKE; static const char*n2[5]={"","Tailwhip","No-hander","Backflip","Frontflip"},*n4[5]={"","360","Fassrolle","Salto","Frontsalto"},*kn[VK_COUNT]={"","","","","","Trabi","Kompakt","Limousinen","Taxi","SUV","Van","Laster","Bus","Tram","Delfin"};
   if(P.tum){P.tn=0;auPlay(SN_BAIL,.5f);P.shake=std::max(P.shake,.5f);return;} if(!scored)return;
   if(P.tn>0){pts+=250*P.tn;if(two)snprintf(t,56,P.tn>1?"%s x%d":"%s",n2[P.tl],P.tn);else snprintf(t,56,P.tn>1?"%s%s%s x%d":"%s%s%s",kn[kind],P.tl==1?" ":"-",n4[P.tl],P.tn);} else snprintf(t,56,"%s",kind==VK_BUS?"Bus-Hopser":kind==VK_BOAT?"Delfin":kind==VK_TRAM?"Tram-Hüpfer":kind==VK_TRABANT?"Trabi-Hopser":two?"Bunny hop":air>.95f?"Big air":"Hopser");
   if(P.tn==0&&gTrickT>.6f)return; if(P.drift>6){pts=pts*3/2;strncat(t," + Drift",8);} P.tn=0; vhTrick(t,pts); }
-m4 vehTrickM(int i){ // world matrix that turns the ridden vehicle (and its rider) around its middle during a trick; identity otherwise
+m4 vehTrickM(int i){
   if(i!=vhCur||!vhOk(i)||!vhP.tt)return mIdent(); const VhV&v=vhV[i];const VhPl&P=vhP;float a=P.tp,e=2*PI*a*a*(3-2*a);bool two=v.kind<=VK_MOTORBIKE;v3 c=v.p+v3{0,vhSpec[v.kind].h*.45f,0};
   m4 R=P.tt==1?rotY(-e):P.tt==2?(two?rotZ(.55f*sinf(PI*a)):rotZ(e)):rotX(P.tt==3?e:-e); return translate(c+v3{0,P.tt>=3?.45f*sinf(PI*a):0,0})*rotY(v.yaw)*R*rotY(-v.yaw)*translate(-c); }
 static void vhPlayerStep(float dt){ VhV&v=vhV[vhCur];VhSpec s=vhSpec[v.kind];VhPl&P=vhP; const bool ebike=vhEbike(v),light=v.kind<=VK_ESCOOTER; if(v.kind==VK_BICYCLE){s.vmax=ebike?10.7f:9.1f;s.acc=ebike?6.2f:3.6f;}else if(v.kind==VK_CARGO){s.vmax=8.4f;s.acc=3.4f;}else if(v.kind==VK_ESCOOTER){s.vmax=9.8f;s.acc=6.2f;} if(gFun.turbo){s.vmax*=1.55f;s.acc*=1.9f;s.grip*=1.25f;} v.pp=v.p;v.pyaw=v.yaw; float gx=clampf(gIn.move.x,-1,1),gy=clampf(gIn.gas-gIn.brake,-1,1);if(fabsf(gx)<.05f)gx=0;if(fabsf(gy)<.05f)gy=0;gx*=.6f+.4f*fabsf(gx);bool hb=gIn.act; P.ch+=((gPl.mode==MD_VEHICLE?gIn.hopCharge:0)-P.ch)*saturate(dt*14); if(gPl.mode!=MD_VEHICLE)gx=gy=0,hb=true;
@@ -293,23 +282,20 @@ static void vhPlayerStep(float dt){ VhV&v=vhV[vhCur];VhSpec s=vhSpec[v.kind];VhP
   if(!P.init){P.init=true;P.Y=v.p.y;for(int k=0;k<4;k++)P.gs[k]=P.wy[k]=v.p.y;P.mu=1;P.gnd=true;P.nearI=-1;}
   if(gIn.hop>0&&gPl.mode==MD_VEHICLE&&(P.gnd||P.air<.12f)&&!P.hop){P.vy=std::max(0.f,P.vy*.3f)+vhHopV(v.kind,G);for(int k=0;k<4;k++)P.Y=std::max(P.Y,P.gs[k]);P.hop=true;P.gnd=false;P.air=0;P.tn=0;P.pr=0;P.rr*=.2f;gFeel.bump=.5f;fxEmit(FX_DUST,v.p,v3{0,.6f,0},.5f);}
   float hAb=P.Y-std::max(std::max(P.gs[0],P.gs[1]),two?0.f:std::max(P.gs[2],P.gs[3])),reb=two?0:std::min(.2f,G/(C.hz*C.hz*4*PI*PI)),tLand=P.gnd?0:(P.vy+sqrtf(std::max(0.f,P.vy*P.vy+2*G*std::max(0.f,hAb-reb))))/G; vhAir(P,v.kind,P.gnd?0:tLand,dt); if(P.vy<0)P.fall=-P.vy;
-  // ground under every wheel, cobbles shake the springs
   uint8_t mat=M_ASPHALT; float spd0=sqrtf(vf*vf+vl*vl); { v3 nn; mapGround(v.p.x,v.p.z,P.Y+.1f,&nn,&mat); }
   float sf=mat==M_COBBLE?1.f:mat==M_MOSAIC?.55f:mat==M_SLABS?.25f:mat==M_GRAVEL?.7f:mat==M_GRASS?.6f:.06f; P.surf+=(sf-P.surf)*saturate(dt*10);
   float mu=mat==M_GRASS?.8f:mat==M_GRAVEL?.82f:mat==M_COBBLE||mat==M_MOSAIC?.92f:1.f; mu*=1-.24f*gWorld.wet; mu*=1-.5f*gWorld.snowCover; if(P.rail<1.3f)mu*=1-.22f*gWorld.wet; P.mu+=(mu-P.mu)*saturate(dt*8); mu=P.mu*s.grip;
   float w2=C.hz*2*PI;w2*=w2; float cd=2*C.zeta*C.hz*2*PI, N[4],sumN=0,tp=0,tr=0,bump=0; bool gnd=false; float ro=two?0:P.roll;
   for(int k=0;k<nw;k++){ float fo=(k<nw/2?1:-1)*a2,xo=two?0:(k&1?1:-1)*xt; v3 w=v.p+f*fo+r*xo; float g=mapGround(w.x,w.z,P.Y+.1f); if(g<-1&&mapWater(w.x,w.z))g=P.Y; g+=P.surf*.011f*saturate(spd0*.25f)*(sinf(w.x*9.1f+k)+sinf(w.z*11.3f+k*2.f)); float gp=P.gs[k]; P.gs[k]+=(g-P.gs[k])*saturate(dt*38); float gv=(P.gs[k]-gp)/dt;
     float h=P.Y+fo*P.pitch-xo*ro,hv=P.vy+fo*P.pr-xo*(two?0:P.rr); float cmp=P.gs[k]-h+G/w2-P.ch*(two?.015f:.085f); float n=cmp<=0||(P.hop&&P.vy>0)?0:std::max(0.f,(w2*cmp+cd*clampf(gv-hv,-3,3))/nw); n=std::min(n,G*5/nw); N[k]=n;sumN+=n; if(n>0)gnd=true; tp+=fo*n;tr-=xo*n; bump=std::max(bump,fabsf(gv)); P.wy[k]=std::max(P.gs[k],h-.13f); }
-  // engine and gearbox
   int ng=C.gears; float av=fabsf(vf),F=0,cut=1; auto vg=[&](int g){return s.vmax*1.06f*powf((float)(g+1)/ng,1.25f);}; if(ng>1){ float q=av/vg(P.gear); if(P.shift>0)P.shift-=dt; else if(q>.90f&&P.gear<ng-1&&gas>.1f){P.gear++;P.shift=C.shift;} else if(P.gear>0&&q<.38f){P.gear--;P.shift=C.shift*.5f;} cut=P.shift>0?.12f:1; q=av/vg(P.gear); float slipR=hb||P.slip>.6f?.18f*gas:0; float tq=saturate(q+slipR+(P.gear==0&&q<.3f?gas*.25f:0)); P.rpm+=(tq-P.rpm)*saturate(dt*(P.shift>0?14:9)); }
   else {P.rpm+=(saturate(av/s.vmax)-P.rpm)*saturate(dt*10);P.gear=0;}
   float gq=ng>1?powf(vg(0)/vg(P.gear),.42f):1,curve=ng>1?.78f+.22f*sinf(PI*saturate(P.rpm*1.05f)):1; float boost=1.35f; F=s.acc*boost*gq*curve; float ftop=s.acc*boost*(ng>1?powf(vg(0)/vg(ng-1),.42f)*.82f:1)*(av/s.vmax)*(av/s.vmax); 
   float drive=0,brake=0; bool rev=brk>.05f&&vf<.6f&&gas<=0; if(gas>0){if(vf<-.6f)brake=9*gas;else drive=F*gas*cut*(gPerk.mate>0?1.12f:1);} if(rev)drive=vf>-s.vmax*.2f-1.5f?-s.acc*.8f*brk:0; else if(brk>0)brake=std::max(brake,10.5f*brk*(two&&v.kind<=VK_ESCOOTER?.62f:1)); float roll=.12f+.018f*av+(gas<=0?(ng>1?.75f*P.rpm+.15f:.28f):0)+ftop+(mat==M_GRASS?.35f:0);
-  // steering: ratio follows the available grip, so full lock always means "as tight as it goes"
   float vv=std::max(av,1.f),lim=std::min(s.steer,atanf(s.wb*mu*G*(two?.95f:1.02f)/(vv*vv))+(two?.012f:hb?.2f:.075f)); float beta=av>2?atan2f(vl,av):0; P.beta=beta;
   float want=gx*lim; if(fabsf(beta)>.3f&&gas<.8f&&!hb)drive*=.45f; P.still=gx==0?P.still+dt:0; if(P.still>1.2f&&av>5&&P.roadT>0&&fabsf(beta)<.05f&&fabsf(wrapPi(P.roadYaw-v.yaw))<.09f)want+=clampf(wrapPi(P.roadYaw-v.yaw)*.25f,-.02f,.02f)*(vf>0?1:-1); if(!two&&av>4&&fabsf(beta)>.12f&&vf>0)want+=clampf((beta-(beta>0?.12f:-.12f))*.85f,-.5f,.5f);
   if(v.kind==VK_TRABANT)want+=.006f*sinf(gTime*5.3f)*saturate(av*.08f); P.steer+=(clampf(want,-s.steer,s.steer)-P.steer)*saturate(dt*(gx==0?15:light?18:two?13:11));
-  float Ff=0,Fr=0,T=0,maxs=0; if(two){ // two wheels: lean first, then turn; grip only limits
+  float Ff=0,Fr=0,T=0,maxs=0; if(two){
     float yt=vf*tanf(P.steer)/s.wb,mx=mu*G*.97f/vv; yt=clampf(yt,-std::min(mx,3.f),std::min(mx,3.f)); if(hb&&av>3)yt*=1.35f; float gk=gnd?1.f:.05f; P.yr+=(yt-P.yr)*saturate(dt*(light?18:v.kind==VK_VESPA?13:9)*gk); float lat=vl*saturate(dt*(hb?3.5f:13)*gk); float ml=mu*G*1.3f*dt; lat=clampf(lat,-ml,ml); Fr=-lat/dt; float fx=clampf(drive,-mu*G*.9f,mu*G*.75f)-(vf>0?1:-1)*std::min(std::min(brake+(hb?5.f:0),mu*G*.85f)+roll,av/dt); Ff=gnd?fx:0; maxs=saturate(fabsf(vl)*.5f+(hb&&av>3?.6f:0)); }
   else { for(int k=0;k<4;k++){ bool fr=k<2; float fo=fr?a2:-a2,xo=(k&1?1:-1)*xt; float ux=vf-P.yr*xo,uy=vl+P.yr*fo,d=fr?P.steer:0,cs=cosf(d),sn=sinf(d); float wx=ux*cs+uy*sn,wy=uy*cs-ux*sn; float cap=mu*N[k]*(fr?C.gf:C.gr); if(cap<=0){fxSkid(k,v.p,s.tw,0);continue;}
       float share=fr?1-C.rear:C.rear; float fx=drive*share*.5f; float bf=(brake*(fr?.62f:.38f)+roll*.5f)*.5f; float bmx=std::min(bf,cap*.86f); if(hb&&!fr)bmx=std::max(bmx,cap*.62f); bmx=std::min(bmx,fabsf(wx)*.24f/dt); fx-=(wx>0?1:-1)*bmx; float over=fabsf(fx)/cap;{float tc=gas>.85f||(P.drift>3&&gas>.5f)?.93f-.12f*gWorld.snowCover:.62f-.2f*gWorld.snowCover;if(drive!=0&&!hb)fx=clampf(fx,-cap*std::max(tc,bmx/cap),cap*tc);} fx=clampf(fx,-cap*.96f,cap*.96f);
@@ -320,7 +306,6 @@ static void vhPlayerStep(float dt){ VhV&v=vhV[vhCur];VhSpec s=vhSpec[v.kind];VhP
     P.yr+=T/(a2*a2*1.15f+.25f)*dt; P.yr-=P.yr*dt*(gx==0?1.5f:.55f); if(fabsf(beta)>.62f&&av>3)P.yr+=(beta-(beta>0?.62f:-.62f))*dt*26; if(!hb&&gnd&&P.drift<3){float gl=mu*G*.95f/vv,yt=clampf(vf*tanf(P.steer)/s.wb,-gl,gl);P.yr+=(yt-P.yr)*saturate(dt*9);vl-=vl*saturate(dt*(gx==0?7:3));} P.yr=clampf(P.yr,-2.8f,2.8f); if(av<1.2f&&gas<=0&&!rev)P.yr*=1-saturate(dt*8); }
   P.slip+=(maxs-P.slip)*saturate(dt*12); vf+=Ff*dt;vl+=Fr*dt; if(gas<=0&&!rev&&fabsf(vf)<.06f)vf=0; if(gnd&&spd0<.4f&&gas<=0)vl*=1-saturate(dt*10); P.ax+=(Ff-P.ax)*saturate(dt*14);P.ay+=(Fr-P.ay)*saturate(dt*14);P.axl=P.ax;
   v3 w=f*vf+r*vl; v.yaw=wrapPi(v.yaw+P.yr*dt); f=yawFwd(v.yaw);r=yawRight(v.yaw);
-  // body on its springs
   P.vy+=(sumN-G)*dt; P.Y+=P.vy*dt; float mg=1e9f;for(int k=0;k<nw;k++)mg=std::min(mg,P.gs[k]); float lo=mg-.1f; if(P.Y<lo){P.Y=lo;P.vy=v.kind==VK_TRABANT&&P.vy<-3?-P.vy*.32f:std::max(0.f,P.vy);} if(!gnd){P.yr+=(gx*1.1f-P.yr)*saturate(dt*5);P.pr+=((-clampf(gIn.move.y,-1,1)*.11f-P.pitch)*40-P.pr*9)*dt;} float Ip=.3f*s.hl*s.hl+.08f,Ir=.42f*s.hw*s.hw+.03f; P.pr+=(tp+P.ax*C.hcg*(v.kind==VK_MOTORBIKE&&gas>.9f?1.5f:.9f))/Ip*dt; P.pr-=P.pr*dt*2; P.pitch+=P.pr*dt; float pm=v.kind==VK_MOTORBIKE?.34f:.14f; if(P.pitch>pm||P.pitch<-.13f){P.pitch=clampf(P.pitch,-.13f,pm);P.pr*=.5f;}
   if(two){ float tr2=clampf(atanf(P.yr*vf/G)*(v.kind==VK_MOTORBIKE?1.12f:1.f),-.95f,.95f); if(av<1.5f)tr2+=.02f*sinf(gTime*3.1f)*saturate(av); P.rr+=light?((tr2-P.roll)*150-P.rr*21)*dt:((tr2-P.roll)*95-P.rr*17)*dt; P.roll+=P.rr*dt; }
   else { P.rr+=(tr-P.ay*C.hcg-P.roll*w2*Ir*1.1f)/Ir*dt; P.rr-=P.rr*dt*1.5f; P.roll+=P.rr*dt; if(fabsf(P.roll)>.16f){P.roll=clampf(P.roll,-.16f,.16f);P.rr*=.4f;} if(ng>1)P.roll+=.0012f*C.shift*4*sinf(gTime*(v.kind==VK_TRABANT?47:61))*(1-saturate(av*.2f)); }
@@ -332,7 +317,6 @@ static void vhPlayerStep(float dt){ VhV&v=vhV[vhCur];VhSpec s=vhSpec[v.kind];VhP
   np.y=P.Y; v.p=np;v.v=w;v.spd=dot(w,f); if(v.p.y<-2.4f){v.p=P.gp;v.yaw=P.gyaw;v.v={0,0,0};P=VhPl{.gp=v.p,.gyaw=v.yaw};}
   float dv=len(wb0-w); if(dv>1.5f){P.shake=std::max(P.shake,saturate(dv*.12f));if(P.hitT<=0&&dv>3){auPlay(SN_BAIL,saturate(dv*.06f));fxEmit(FX_SPARK,np+norm(wb0)*s.hl+v3{0,.5f,0},w*.3f,saturate(dv*.1f));P.hitT=.5f;}} P.hitT-=dt; if(hit&&!two)P.yr*=.98f; if(hit&&two&&len(w)>1&&vf>0)v.yaw=wrapPi(v.yaw+clampf(wrapPi(yawOf(w)-v.yaw),-1.f,1.f)*saturate(dt*7));
   if(hit)P.good=0;else if((P.good+=dt)>1.f&&fabsf(v.spd)>1.5f)P.gp=v.p,P.gyaw=v.yaw,P.good=0; if(gas>.4f&&!hb&&len(w)<.35f){if((P.stuck+=dt)>2.2f){v3 gq2=P.gp;float gyw=P.gyaw;v.p=gq2;v.yaw=gyw;v.v={0,0,0};P=VhPl{};P.gp=gq2;P.gyaw=gyw;}}else P.stuck=std::max(0.f,P.stuck-dt*2);
-  // landing, hops, drifts, near misses
   if(!gnd){P.air+=dt;}else{if(P.air>.22f){ bool big=v.kind>=VK_TRUCK; if(P.tt)P.tum=true; vhLand(P,v.kind,P.air,av>2||P.hop); if(!P.tum&&av>3&&P.air>.35f)v.v+=f*std::min(1.4f,P.air*1.3f); else if(P.tum)v.v*=.7f;
       P.shake=std::max(P.shake,saturate(P.air*(big?1.6f:.7f)));auPlay(SN_LAND,big?1.f:.65f);gFeel.bump=saturate(P.fall*.16f);for(int k=0;k<nw;k++){v3 c=np+f*((k<nw/2?1:-1)*a2)+r*(two?0:(k&1?1:-1)*xt);fxEmit(gWorld.wet>.4f?FX_SPRAY:big?FX_DUST:FX_SMOKE,c,w*.2f+v3{0,.5f,0},big?1.f:.5f);if(big&&P.fall>3)fxEmit(FX_SPARK,c,w*.3f+v3{0,1,0},.8f);}}P.air=0;P.hop=false;} P.gnd=gnd; P.shake=std::max(0.f,P.shake-dt*2.2f);
   if(!two&&fabsf(beta)>.17f&&av>5&&gnd)P.drift+=spd0*dt;else if(P.drift>0&&(P.wob+=dt)>.35f){if(P.drift>14&&!hit){char t[48];snprintf(t,48,"%s %d m",P.drift>60?"Endless drift":P.drift>30?"Long drift":"Drift",(int)P.drift);vhTrick(t,(int)(P.drift*8));}P.drift=0;} if(fabsf(beta)>.17f)P.wob=0;
@@ -374,7 +358,6 @@ void vehStep(float dt){ if(vhV.empty())return; vhTick++; v3 c=vhCur>=0?vhV[vhCur
   if(vhCur>=0)vhPlayerStep(dt); if(vhTick%4==0)vhTrafStep(dt*4); if(vhTick%8==2){static std::vector<int> b,r,a;if(vhTick%120==2)mapNear({c.x,c.z},85,b,r,a,vhTn);vhPedStep(dt*8);}
   if(vhCur<0&&(gPl.mode==MD_FOOT||gPl.mode==MD_SKATE))for(int i:vhLive){VhV&v=vhV[i];if(!v.st||v.kind==VK_BOAT)continue;v3 e=gPl.p-v.p;const VhSpec&s=vhSpec[v.kind];if(v.kind<=VK_ESCOOTER||fabsf(e.x)+fabsf(e.z)>s.hl*1.5f+2||e.y>s.h*.85f||e.y<-1)continue;v3 f=yawFwd(v.yaw),r=yawRight(v.yaw);float x=dot(e,r),z=dot(e,f),R=.28f,dx=s.hw+R-fabsf(x),dz=s.hl+R-fabsf(z);if(dx<=0||dz<=0)continue;v3 n=dx<dz?r*(x<0?-1.f:1.f):f*(z<0?-1.f:1.f);gPl.p+=n*std::min(dx,dz);float k=dot(gPl.v,n);if(k<0)gPl.v-=n*k;} }
 
-// ---- drawing: everything grouped by kind and lod ----
 static m4 vhM4(v3 p,float yaw,float pitch,float roll,float k=1){float s=k/VH_S;return trs(p,yaw,pitch,roll,{s,s,s});}
 const int VH_CAP=420; static m4 vhIm[VH_NK][3][VH_CAP]; static uint32_t vhIt[VH_NK][3][VH_CAP]; static int vhIn[VH_NK][3]; static m4 vhGm[256];static uint32_t vhGt[256];static int vhGn;
 static float vhLamp(){return saturate(std::max(gWorld.lamps,std::max(gWorld.night,std::max(gWorld.rain*2,gWorld.fog*1.5f))));}
@@ -382,7 +365,7 @@ static void vhGlow(const VhV&v,v3 p,float yaw,bool brk,int ind,bool haz,float la
   if(lamp>.1f)for(int k=-1;k<=1;k+=2){add(k*s.hw*.64f,y-.02f,-s.hl-.035f,rgb(255,240,214));if(!brk)add(k*s.hw*.7f,y,s.hl+.015f,rgb(120,8,5));}
   for(int k=-1;k<=1;k+=2){if(brk)add(k*s.hw*.66f,y,s.hl+.015f,rgb(255,24,14));if(bl&&(haz||ind*k>0)){add(k*s.hw*.78f,y+.045f,s.hl+.02f,rgb(255,130,10));add(k*s.hw*.78f,y-.06f,-s.hl-.02f,rgb(255,130,10));}}if(brk&&v.kind<VK_TRUCK)add(0,s.h-.1f,v.kind==VK_VAN?s.hl+.01f:s.hl*.42f,rgb(255,24,14));}
 static void vhAdd(int k,int l,const m4&m,uint32_t t){int&n=vhIn[k][l];if(n<VH_CAP){vhIm[k][l][n]=m;vhIt[k][l][n++]=t;}}
-static VhV vhOwn; static float vhBeamR=62;   // reach of headlight pools; shrinks slowly in heavy traffic instead of dropping cars
+static VhV vhOwn; static float vhBeamR=62;
 static void vhBeams(const VhV&v,v3 p,float yaw,bool brk,float k,bool own){const VhSpec&s=vhSpec[v.kind];v3 f=yawFwd(yaw);bool two=v.kind<=VK_ESCOOTER;float q=k*(two?.35f:1.f);v3 c=v3{1.f,.86f,.62f}*q;if(k>.05f){rdLight(p+f*(s.hl+2.6f)+v3{0,.7f,0},c*6.f,6.f);if(!two)rdLight(p+f*(s.hl+8.f)+v3{0,1.2f,0},c*8.f,10.5f);if(own&&!two)rdLight(p+f*(s.hl+17.f)+v3{0,2.f,0},c*7.f,15);}if(brk||k>.05f)rdLight(p-f*(s.hl+1.3f)+v3{0,.35f,0},v3{1.f,.06f,.025f}*(brk?1.9f:.3f*k),brk?4.2f:2.6f);}
 void vehDraw(){
 #ifdef VHNONE
@@ -392,10 +375,10 @@ void vehDraw(){
   const bool rf=rdRefl&&!sh; float lamp=vhLamp(),ad[3]={1e9f,1e9f,1e9f};int nb=0,ai3[3]={-1,-1,-1},tm[2]={-1,-1};float td[2]={1e9f,1e9f};
   for(int i:vhLive){VhV&v=vhV[i];if(!v.st||i==vhCur)continue;bool ai=v.st==VH_AI;if(sh&&ai!=dyn)continue; v3 p=ai?lerp(v.pp,v.p,al):v.p;float yaw=ai?v.pyaw+wrapPi(v.yaw-v.pyaw)*al:v.yaw;const VhSpec&s=vhSpec[v.kind];float d=len(p-eye); if(dyn&&d>42)continue; if(rf&&d>50)continue; if(gPass==PS_SHADOW_STATIC&&d>45)continue;if(!sh&&!ai&&v.kind<VK_TRUCK&&d>115)continue;
     if(v.kind==VK_TRAM){if(!sh&&!rf&&d<140)for(int q=0;q<2;q++)if(d<td[q]){if(!q)td[1]=td[0],tm[1]=tm[0];td[q]=d;tm[q]=i;break;}if(!sh&&!rdVisible(p-yawFwd(yaw)*12.f,22))continue;v3 off=p-v.p;for(int k=0;k<VH_TM;k++){v2 c=(v.j[k]+v.j[k+1])*.5f,q=v.j[k]-v.j[k+1];bool rv=k==VH_TM-1;m4 m=vhM4(vhV3(c)+off,yawOf(vhV3(rv?-q:q)),0,0);int l=len(vhV3(c)-eye)<45&&!sh&&!rf?0:2,g=k==0||rv?(int)VK_TRAM:(int)VK_COUNT;if(dyn)rdDrawAt(g==VK_TRAM?vhG.g[VK_TRAM][2]:vhG.mid[1],m,v.tint);else vhAdd(g,l,m,v.tint);}continue;}
-    if(!sh&&!rf&&ai&&d<vhBeamR&&(lamp>.1f||v.brk>6)){ nb++; vhBeams(v,p,yaw,v.brk>6,lamp*smoothstep(vhBeamR,vhBeamR*.68f,d),false); }   // light on the road also comes from cars outside the picture
+    if(!sh&&!rf&&ai&&d<vhBeamR&&(lamp>.1f||v.brk>6)){ nb++; vhBeams(v,p,yaw,v.brk>6,lamp*smoothstep(vhBeamR,vhBeamR*.68f,d),false); }
     if(!sh&&!rdVisible(p+v3{0,s.h*.5f,0},s.hl+.6f))continue; if(v.kind<=VK_ESCOOTER&&d>90)continue; float lean=!ai&&v.kind<=VK_MOTORBIKE?-.12f:0; m4 m=vhM4(v.kind==VK_BOAT?p+v3{0,.03f*sinf(gTime+i),0}:p,yaw,0,lean); if(v.ride){uint32_t t=vhRideTint(v);if(dyn)rdDrawAt(vhRideMesh(v.ride),m,t);else rdInst(vhRideMesh(v.ride),&m,&t,1);continue;} int l=rf?(d<24?1:2):sh?(v.kind>VK_MOTORBIKE?2:1):d<(s.hl>3?16.f:v.kind<=VK_CARGO?8.f:10.f)?0:d<(s.hl>3?40.f:24.f)?1:2; if(!sh&&d<(ai&&lamp>.1f?170.f:80.f)&&(v.haz||v.brk>6||v.ind||(ai&&lamp>.1f)))vhGlow(v,p,yaw,v.brk>6,v.ind,v.haz,ai?lamp:0); if(!sh&&ai&&v.kind>VK_ESCOOTER&&v.kind<VK_TRAM&&d<60)for(int q=0;q<3;q++)if(d<ad[q]){for(int e=2;e>q;e--)ad[e]=ad[e-1],ai3[e]=ai3[e-1];ad[q]=d;ai3[q]=i;break;} if(dyn){int g=vhLook(v);rdDrawAt(vhG.g[g][l],m,v.tint);if(l<2&&vhG.tr[g][l])rdDrawAt(vhG.tr[g][l],m);}else vhAdd(vhLook(v),l,m,v.tint);
     if(ai&&v.kind<=VK_MOTORBIKE&&d<(rf?25.f:60.f)&&!sh)personDraw(trs(p,yaw,0,0,{1,1,1}),i*13,v.crank,v.spd,2); }
-  if(!sh&&!rf){ static float k=0,tl=0; float dt=clampf(gTime-tl,0.f,.1f); tl=gTime; bool on=vhOk(vhCur)&&vhV[vhCur].kind<=VK_TRAM; if(on)vhOwn=vhV[vhCur]; k=clampf(k+(on?dt*.9f:-dt*.55f),0.f,1.f); if(k>.01f)vhBeams(vhOwn,vhOwn.p,vhOwn.yaw,false,lamp*k*k*(3-2*k),true); }   // your own light comes up and dies down softly
+  if(!sh&&!rf){ static float k=0,tl=0; float dt=clampf(gTime-tl,0.f,.1f); tl=gTime; bool on=vhOk(vhCur)&&vhV[vhCur].kind<=VK_TRAM; if(on)vhOwn=vhV[vhCur]; k=clampf(k+(on?dt*.9f:-dt*.55f),0.f,1.f); if(k>.01f)vhBeams(vhOwn,vhOwn.p,vhOwn.yaw,false,lamp*k*k*(3-2*k),true); }
   if(!sh&&!rf)vhBeamR=clampf(vhBeamR+(nb>16?-.25f:nb<13?.12f:0.f),30,62);
   if(!sh&&!rf){for(int q=0;q<2;q++)if(tm[q]>=0&&vhV[tm[q]].st==VH_AI){VhV&u=vhV[tm[q]];auAmb(AM_TRAM,q,u.p,.3f+.7f*saturate(u.spd*.12f),saturate(u.spd/14));} for(int q=0;q<3;q++)if(ai3[q]>=0){VhV&u=vhV[ai3[q]];auAmb(AM_CAR,q,u.p,.35f+.65f*saturate(u.spd*.1f),saturate(u.spd/14));} if(vhOk(vhCur)&&vhV[vhCur].kind<=VK_TRAM){VhV&u=vhV[vhCur];bool bk=gIn.brake>.1f;vhOwn=u;if(bk)vhBeams(u,u.p,u.yaw,true,0,true);if(lamp>.1f&&u.kind<VK_TRAM)vhGlow(u,u.p,u.yaw,false,0,false,lamp);}}
   static uint32_t wt[VH_CAP];if(!wt[0])for(auto&q:wt)q=0xffffffff;

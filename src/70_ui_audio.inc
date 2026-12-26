@@ -1,4 +1,3 @@
-// ==== 70_ui_audio: touch input, HUD, menus, stroke font, minimap, synthesised audio ====
 const uint32_t uiYel=rgb(255,214,0),uiInk=rgb(24,20,24),uiCream=rgb(255,246,230),uiU8=rgb(34,84,160),uiGreen=rgb(110,205,120);
 static UiV uiBuf[30000]; static int uiN=0;
 static void uiFlush(){ if(uiN)rdUI(uiBuf,uiN); uiN=0; }
@@ -15,7 +14,6 @@ static void uiPanel(float x,float y,float w,float h,float r,uint32_t c){
   uiRect(x+r,y,w-2*r,h,c); if(h>2*r){uiRect(x,y+r,r,h-2*r,c);uiRect(X-r,y+r,r,h-2*r,c);}
   uiQuad4({x,y,-1,-1,c},{x+r,y,0,-1,c},{x+r,y+r,0,0,c},{x,y+r,-1,0,c}); uiQuad4({X-r,y,0,-1,c},{X,y,1,-1,c},{X,y+r,1,0,c},{X-r,y+r,0,0,c});
   uiQuad4({x,Y-r,-1,0,c},{x+r,Y-r,0,0,c},{x+r,Y,0,1,c},{x,Y,-1,1,c}); uiQuad4({X-r,Y-r,0,0,c},{X,Y-r,1,0,c},{X,Y,1,1,c},{X-r,Y,0,1,c}); }
-// Continuous strip: v runs -1..1 across, so the disc shader gives anti-aliased edges and round caps.
 static void uiStroke(const v2*p,int n,float w,uint32_t c,bool closed=false){
   float h=w*.5f; if(n<1)return; if(n==1){uiDisc(p[0].x,p[0].y,h,c);return;} int segs=closed?n:n-1;
   auto P=[&](int i){return p[(i%n+n)%n];}; auto cap=[&](v2 a,v2 d){v2 s{-d.y*h,d.x*h},e=a+d*h; uiQuad4({a.x+s.x,a.y+s.y,0,1,c},{e.x+s.x,e.y+s.y,1,1,c},{e.x-s.x,e.y-s.y,1,-1,c},{a.x-s.x,a.y-s.y,0,-1,c});};
@@ -28,52 +26,201 @@ static void uiLine(float x0,float y0,float x1,float y1,float w,uint32_t c){ v2 p
 static void uiArc(float x,float y,float r,float a0,float a1,float w,uint32_t c){ v2 p[49]; bool cl=a1-a0>6.28f; int n=clampf(r*.5f,12,48); for(int i=0;i<=n;i++){float a=lerp(a0,a1,(float)i/n);p[i]={x+r*cosf(a),y+r*sinf(a)};} uiStroke(p,cl?n:n+1,w,c,cl); }
 static void uiRing(float x,float y,float r,float w,uint32_t c){ uiArc(x,y,r,0,2*PI,w,c); }
 
-// ---- stroke font. Cap height 8 units, x-height 3..8, digits/a/b = coordinates; '~' smooth open, '@' smooth closed, '.' dot
-struct UiGl{ int code; float w; const char*s; };
-static const UiGl uiSrc[]={
-{'A',6,"083068 1555"},{'B',5,"0800 ~002040442404 ~043454583808"},{'C',6,"~626000086866"},{'D',6,"0800 ~002060682808"},{'E',5,"50000858 0444"},{'F',5,"500008 0444"},
-{'G',6,"~626000086864 6434"},{'H',6,"0008 6068 0464"},{'I',0,"0008"},{'J',4,"~4045480806"},{'K',5,"0008 5005 2358"},{'L',5,"000858"},{'M',7,"0800357078"},{'N',6,"08006860"},
-{'O',7,"@00707808"},{'P',5,"0800 ~003050553505"},{'Q',7,"@00707808 4679"},{'R',5,"0800 ~003050543404 2458"},{'S',5,"~5150000454580807"},{'T',6,"0060 3038"},{'U',6,"~000508686560"},
-{'V',6,"003860"},{'W',8,"0028426880"},{'X',6,"0068 6008"},{'Y',6,"003460 3438"},{'Z',6,"00600868"},
-{'a',5,"@03535808 5358"},{'b',5,"0008 @03535808"},{'c',4,"~444303084847"},{'d',5,"5058 @03535808"},{'e',5,"~0555555303085857"},{'f',3,"~30101318 0333"},{'g',5,"@03535808 ~53585b0b0a"},
-{'h',5,"0008 ~0503535558"},{'i',0,"0308 .01"},{'j',1,"~13191b0b .11"},{'k',4,"0008 4306 1548"},{'l',0,"0008"},{'m',8,"0308 ~0503434548 ~4543838588"},{'n',5,"0308 ~0503535558"},
-{'o',5,"@03535808"},{'p',5,"030b @03535808"},{'q',5,"535b @03535808"},{'r',3,"0308 ~050333"},{'s',4,"~4443030546480807"},{'t',3,"~11161838 0333"},{'u',5,"5358 ~030608585653"},
-{'v',4,"032843"},{'w',8,"0328446883"},{'x',4,"0348 4308"},{'y',4,"0328 431b"},{'z',4,"03430848"},
-{'0',5,"@00505808"},{'1',3,"023038"},{'2',5,"~02005053080858"},{'3',5,"~0100505424 ~2454580807"},{'4',5,"48400656"},{'5',5,"501004 ~0453580807"},{'6',5,"@03535808 ~400005"},
-{'7',5,"005018"},{'8',5,"@00505404 @04545808"},{'9',5,"@00505505 ~535818"},
-{'.',0,".08"},{',',1,"180a"},{':',0,".04 .08"},{';',1,".14 180a"},{'!',0,"0005 .08"},{'?',4,"~010040432426 .28"},{'-',3,"0535"},{'+',4,"0545 2327"},{'/',4,"4008"},{'\'',0,"0002"},{'"',2,"0002 2022"},
-{'(',2,"~2002082a"},{')',2,"~0022280a"},{'&',6,"~681210404304084865"},{'%',6,"6008 @00202303 @45656848"},{0xB0,3,"@00303303"},{0xA9,8,"@00808808 ~535222265655"},{'>',3,"023508"},{'<',3,"320538"},{'_',5,"0959"},{0xB7,1,".15"},{0x80,6,"~626010186866 0343 0545"},
-{0xDF,5,"~080200404324 ~2454582808"}};
-struct UiGb{ short s0,sn; float w; }; static UiGb uiGl[256]; static struct{short p,n;bool c;} uiSt[400]; static v2 uiPt[6000]; static bool uiFontOk=false;
-static void uiFontInit(){ uiFontOk=true; int ns=0,np=0; for(auto&g:uiGl)g.s0=-1;
-  for(auto&G:uiSrc){ UiGb&g=uiGl[G.code&255]; g.s0=ns;g.w=G.w; const char*s=G.s;
-    while(*s){ char m=0; if(*s=='~'||*s=='@'||*s=='.')m=*s++; v2 q[24];int n=0; auto d=[](char c){return (float)(c<='9'?c-'0':c-'a'+10);};
-      while(*s&&*s!=' '){q[n++]={d(s[0]),d(s[1])};s+=2;} if(*s==' ')s++; if(ns>=400||np>5800)break; int p0=np;
-      auto bez=[&](v2 a,v2 c,v2 b){for(int k=1;k<=6;k++){float t=k/6.f;v2 p=lerp(lerp(a,c,t),lerp(c,b,t),t);if(np==p0||len(p-uiPt[np-1])>.02f)uiPt[np++]=p;}};
-      if(m=='~'){ uiPt[np++]=q[0]; v2 a=q[0]; for(int k=1;k<n-1;k++){v2 b=k==n-2?q[n-1]:(q[k]+q[k+1])*.5f;bez(a,q[k],b);a=b;} }
-      else if(m=='@'){ for(int k=0;k<n;k++)bez((q[(k+n-1)%n]+q[k])*.5f,q[k],(q[k]+q[(k+1)%n])*.5f); }
-      else for(int k=0;k<n;k++)uiPt[np++]=q[k];
-      uiSt[ns].p=p0;uiSt[ns].n=np-p0;uiSt[ns].c=m=='@'; ns++; }
-    g.sn=ns-g.s0; } }
-static float uiWt=.98f;   // stroke width in font units
-// code: latin1 value in the table, *acc 1 = umlaut, 2 = acute; -2-i = fall back to gFont[i]
-static int uiNext(const char*&s,int&acc){ acc=0; if(!*s)return -1; unsigned c=(uint8_t)*s,d=c>=0xC0?(uint8_t)s[1]:0;
-  if(c<128){s++; if(c<=32)return ' '; return uiGl[c].s0>=0?(int)c:-2-(int)std::min(c-32,94u);}
-  if(c==0xC2&&(d==0xA9||d==0xB0)){s+=2;return d;} if(c==0xC2&&d==0xB7){s+=2;return 0xB7;} if(c==0xE2&&d==0x82&&(uint8_t)s[2]==0xAC){s+=3;return 0x80;} if(c==0xE2&&d==0x80&&((uint8_t)s[2]==0x93||(uint8_t)s[2]==0x94)){s+=3;return '-';}
-  int i=fontNext(s); switch(i){case 95:acc=1;return 'A';case 96:acc=1;return 'O';case 97:acc=1;return 'U';case 98:acc=1;return 'a';case 99:acc=1;return 'o';case 100:acc=1;return 'u';case 101:return 0xDF;case 102:acc=2;return 'e';}
-  return i<0?-1:-2-i; }
-static float uiTextW(float px,const char*s){ if(!uiFontOk)uiFontInit(); float w=0;int acc; while(1){int g=uiNext(s,acc);if(g==-1)break;w+=g==' '?4:g<-1?7.2f:uiGl[g].w+1.95f;} return std::max(0.f,w-1.95f)*px*.09f; }
-int uiText(float x,float y,float px,uint32_t col,const char*s,int al){ if(!s)return 0; float W=uiTextW(px,s),u=px*.09f; if(al==1)x-=W*.5f; else if(al==2)x-=W; y+=px*.14f; int acc; v2 t[64];
-  while(1){ int g=uiNext(s,acc); if(g==-1)break; if(g==' '){x+=4*u;continue;}
-    if(g<-1){ const uint8_t*f=gFont[-2-g]; for(int c=0;c<5;c++)for(int r=0;r<7;r++)if(f[c]>>r&1)uiRect(x+c*u,y+r*u*1.14f,u,u*1.14f,col); x+=7.2f*u; continue; }
-    UiGb&G=uiGl[g]; for(int k=0;k<G.sn;k++){auto&S=uiSt[G.s0+k];int n=std::min((int)S.n,64);for(int j=0;j<n;j++)t[j]={x+uiPt[S.p+j].x*u,y+uiPt[S.p+j].y*u};uiStroke(t,n,(n==1?1.35f:1.f)*uiWt*u,col,S.c);}
-    if(acc){ float ay=y+(g>='a'?1.f:-1.9f)*u,m=x+G.w*.5f*u; if(acc==1){uiDisc(m-1.3f*u,ay,.65f*uiWt*u,col);uiDisc(m+1.3f*u,ay,.65f*uiWt*u,col);} else uiLine(m-.3f*u,ay+.5f*u,m+.9f*u,ay-.7f*u,uiWt*u,col); }
-    x+=(G.w+1.95f)*u; }
-  return (int)ceilf(W); }
-static int uiFit(float x,float y,float px,uint32_t c,const char*s,int al,float maxW){ float w=uiTextW(px,s); if(w>maxW){float p=px*maxW/w;y+=(px-p)*.5f;px=p;} return uiText(x,y,px,c,s,al); }
-static void uiBold(float x,float y,float px,uint32_t c,const char*s,int al=0){ float o=uiWt;uiWt=1.35f;uiText(x,y,px,c,s,al);uiWt=o; }
+static const char uiFontData[]=
+  "#D#v%#+$L$i$I%~$L&%$`&%$b%~$`$i$^$g$N$g#3$I$1$E$6$D$=$E$C$I$H$N$L$T$M$[$L$a$H$d$C$e$=$d$6$a$1$[$.$T$-$N$.#E#n%#+$4%L$2%~$4&$$G&$$J%~$G%L$D%I$7%I#+$]%L"
+  "$Z%~$]&$$o&$$q%~$o%L$m%I$_%I#F$p%#`%g%:%S%:%Q%9%L$s%M$q%^$q%`$o%`$_%^$]%J$]%I$[%B$3%@$1%-$1%+$2%+$4%1$[%0$]$i$]$h$[$a$3$_$1$K$1$I$2$I$4$O$[$N$]$>$]$<$"
+  "_$<$o$>$q$Q$q$R$s$X%9$W%:$H%:$E%=$E%M$H%O$Z%O$[%P$c%x$e%{$x%z$z%z$z%x$t%P$u%O%<%O%=%P%C%x%F%{%Y%z%[%z%[%x%U%P%V%O%g%O%j%M%i%=#+%4$s%9%9%9%:$r%:$q%9$k$"
+  "s$l$q%3$q#G$U$#o%E$:%7$0%#$*$~$*$~#t$|#r$k#r$i#t$i$*$h$+$S$0$D$:$;$I$8$[$8$c$:$e$L$e$N$c$N$]$Q$P$X$G$f$A$v$?%($A%3$F%9$N%;$Y%7$g%*$q$n$}$_%'$R%-$A%<$<"
+  "%G$:%T$=%f$F%t$T%}$g&&$h&($h&;$k&=${&=$}&;$}&'$~&&%5%|%D%r%M%c%P%P%P%K%N%I%<%I%:%K%:%O%7%[%0%f%$%l$q%n$d%m$Y%h$S%`$Q%U$R%M$U%G$b%>$l%9$z%3%.%,%:%&%C${"
+  "%K$s%P$h%R$Z%O$H#H%?(#9$S%=$K%C$F%K$B%T$@%^$B%h$F%q$K%y$S%~$]&&$g&'$q&&$y%~%+%q%/%h%0%^%/%T%+%K$y%=$q%9$g%8$]%9#-$^$-$^$/%b&#%d&%%q&%%s&$%r%~$o$.$l$,$"
+  "`$,#3$w%M${%U$}%^${%g$v%n$o%s$g%t$^%s$V%n$Q%g$P%^$Q%U$V%M$^%I$g%G$o%I#9%W$/%P$5%J$<%F$E%E$O%F$X%J$b%P$j%W$p%a$s%k$u%u$s%~$p&/$b&3$X&4$O&3$E&/$<%~$/%u$"
+  "+%k$*%a$+#3%{$?&#$F&%$O&#$W%{$_%t$d%k$f%c$d%[$_%V$W%T$O%V$F%[$?%c$:%k$8%t$:#I$r&#T%l$.%j$,%T$,%Q$.%D$<%C$<%7$4%+$.$l$*$W$-$F$5$;$B$8$T$:$e$A$r$M$~$]%-"
+  "$]%.$P%=$J%H$E%Z$F%f$K%p$Q%x$[%~$g&&$s&'%*&$%9%x%C%k%F%Y%D%K%=%?%2%3%$%)%$%'%0$t%C$_%E$]%O$j%V$s%Y$s%h$k%i$h%^$X%S$L%T$J%_$>%l$/#3$d%h$_%a$^%X$a%M$g%F"
+  "$p%:$q%9$|%A%(%I%-%P%.%Y%-%b%(%h$}%l$t%m$k%l#3%5$L%5$N%,$X%&$`%#$c$m$w$k$x$`$o$W$g$R$_$P$T$R$K$W$D$a$@$l$>$~$B#J#G$#+$4%M$2%~$4&$$H&$$J%~$H%M$F%K$7%K#"
+  "K#m$#:$H#p$<$*$3$C$-$a$+%#$-%B$3%`$=%z$I&3$L&4$a&4$a&2$U%x$M%^$H%A$F%#$H$a$M$D$U$+$a#r$a#p$_#o$K#o#L#m$#;$X&3$e%z$o%`$u%C$w%%$u$b$o$D$e$*$X#p$U#o$C#o$"
+  "A#p$A#r$K$,$T$E$Y$b$[%$$Y%B$T%_$K%x$A&2$A&3$C&4$V&4#M$,$#O$V%6$V%S$U%S$<%D$:%C$8%E$3%O$4%Q$N%`$O%`$N%a$4%o$3%q$8%{$:%|$<%|$U%n$V%n$V&.$Y&1$c&1$f&.$f%n"
+  "$g%n%%%|%&%|%(%{%-%s%-%r%,%o$n%a$m%`$n%`%,%Q%-%O%-%M%(%E%'%C%%%D$g%S$f%S$f%6$c%3$Y%3#N$D$#9%D%&%D$r%A$p$v$p$u$o$u$G$s$E$c$E$a$G$a$o$_$p$7$p$5$r$5%&$7%"
+  ")$a%)$a%Q$c%T$s%T$u%Q$u%)%A%)#O#f$#-$;#s$:#u$D$Q$G$S$X$S$Z$R$Z$P$K#u$H#r$=#r#P$,$#+$5$q$5%%$7%(%)%(%,%%%,$q%)$o$7$o#Q#i$#3$B$0$?$6$>$<$?$B$B$H$G$K$N$L"
+  "$T$K$Y$H$^$B$_$<$^$6$Y$0$T$-$N$,$G$-#R$2$#+$3$/$o&#$r&%%)&%%+%~$K$.$H$,$5$,#S$V%#5$J$8$?$I$<$_$<%M$?%d$J%u$]&$$s&'%.&$%@%u%K%d%O%M%O$_%K$I%@$8%.$-$s$*"
+  "$]$-#5%/$G%5$P%7$^%7%O%5%[%/%f%%%l$s%n$g%l$]%f$V%[$T%O$T$^$V$P$]$G$g$@$s$>%%$@#T#|$#2$Z&%$o&%$q%~$q$.$o$,$Z$,$X$.$X%h$W%h$<%_$;%_$:%a$8%o$:%r$V&$#U$P$"
+  "#Q$Y$A%J$A%L$>%L$.%J$,$<$,$:$.$:$>$;$A$C$J$P$Y$c$o$t%(%%%9%-%H%/%S%-%_%'%g$z%l$o%n$c%l$Y%g$S%_$Q%S$Q%K$O%I$<%I$9%K$9%V$;%d$@%n$H%w$S%~$a&&$o&'$}&&%/%}"
+  "%9%v%A%l%F%a%G%T%E%E%=%5%1%#$u$b$Y$B#V$K$#W%F$d%B$J%:$=%/$2$}$,$m$*$[$,$M$3$A$>$:$L$8$U$7$a$:$d$M$d$O$a$Q$S$U$K$[$D$c$@$m$?$x$A%%$F%*$P%-$Y%-$e%)${$|%"
+  "+$m%/$b%+$`%+$^%,$T%9$S%;$T%<%$%k%#%l$<%l$9%o$9%~$<&%%B&%%D%~%D%l%C%j$y%?$y%>$z%=%)%;%3%6%;%.%A%$%E$s#W$V$#C%Q$o%Q$_%O$[%D$[%C$Z%C$.%A$,%.$,%+$.%+$Z%*"
+  "$[$9$[$7$_$7$l$8$o$j&#$m&%%%&%%&&$%'%~$R$s$R$r$S$q%*$q%+$s%+%<%.%>%A%>%C%<%C$s%D$q%O$q#X$K$#V%I$d%F$M%?$?%4$4%%$-$p$*$_$,$P$3$D$>$=$L$:$X$=$Z$P$Z$S$X$"
+  "T$S$X$K$_$D$f$@$o$?$y$@%%$E%+$K%/$T%0$d%/$s%,${%&%&$z%)$p%+$_%&$W$}$T$w$Q$u$=$u$:$w$:%~$=&%%?&%%B%~%B%o%?%l$T%l$R%k$R%6$T%5$b%=$s%@%'%>%5%7%@%-%F${#Y$"
+  "K%#P%I$c%G$T%D$H%<$;%2$2%$$,$q$*$_$,$P$3$E$=$>$K$:$d$:%U$>%h$H%w$Y&$$o&'$}&&%-%~%7%w%?%n%C%d%E%W%E%Q%B%O%/%O%-%Q%-%T%+%_%%%g$y%l$o%n$d%l$Z%g$T%^$R%S$R"
+  "%3$S%2$T%3$b%<$t%?%*%<%8%4%B%'%G$u#2%1$c%0$o%,$x%#%'$p%+$a%'$V$w$S$n$R$b$V$P$Z$H$`$C$p$?%#$C%-$O#Z$@$#6$M$-$M$/%+%k%+%l$I%l$H%k$H%`$E%]$6%]$4%`$4%~$6&"
+  "%%B&%%E%~%E%n%D%k$g$.$e$,$O$,#[$L&#K%H$_%F$O%A$B%9$8%/$0$~$,$o$*$`$,$R$0$G$8$?$C$:$O$8$_$:$l$>$x$E%&$N%-$N%/$B%;$=%G$;%S$=%b$D%o$K%x$U%~$b&&$o&($|&&%,"
+  "%~%5%x%=%o%C%b%E%S%C%F%>%;%2%/%2%-%<%&%C$x%F$l#1$S%S$T%J$X%C$b%:$o%7$|%:%)%C%,%J%-%S%*%a$}%k$o%o$a%k$V%a#3%/$a%.$l%+$u$~$~$o%%$`$~$V$u$R$l$Q$a$R$T$V$K"
+  "$a$B$o$?$|$B%*$J%.$T#]$K%#P%F%I%F$W%B$E%8$6%'$-$o$*$a$+$S$0$I$6$B$?$=$I$<$V$<$Z$>$^$Q$^$T$Z$T$X$U$N$[$F$d$A$o$?$y$A%&$F%,$O%.$Z%.${%-${$|$q$i$n$[$p$O$"
+  "t$F$|$>%*$9%8$8%I$9%X$<%e$D%r$N%{$]&%$m&'$~&%%0%z%;%p%B%b#4%.%K%+%^%'%e$}%j$m%n$e%m$^%j$S%^$P%T$P%I$Q%>$T%5$_%*$m%'$|%*%*%5%-%?#^#{%#3$L%+$H%1$G%7$H%="
+  "$L%C$Q%F$W%G$^%F$c%C$g%=$h%7$g%1$c%+$^%($W%'$Q%(#3$L$3$H$8$G$?$H$E$L$J$Q$N$W$O$^$N$c$J$g$E$h$?$g$8$c$3$^$0$W$/$Q$0#_#r%#3$G%*$C%/$B%6$C%=$G%B$M%F$T%G$"
+  "Z%F$a%B$f%=$g%6$f%/$b%*$[%&$T%%$L%&#,$C#t$C#v$J$P$L$R$^$R$`$P$T#v$Q#s$E#s#`$D$#3%C$6%A$6$6$e$5$h$5$y$7$|%A%O%B%O%D%M%D%;%B%8$N$q$N$p%B$M%D$J%D$8#a$D%#"
+  "+$5%0$5%?$7%B%A%B%D%?%D%0%A%-$7%-#+$5$X$5$i$7$k%A$k%D$i%D$X%A$V$7$V#b$D$#3$7$6$5$8$5$J$7$M%*$p%*$q$7%8$5%;$5%M$6%O$8%O%B$|%D$y%D$h%B$e$8$6#c$@%#L$X$c$"
+  "X$p$Y$z$_%'$f%.$o%6$x%=%#%D%'%K%(%T%&%_$}%g$t%l$i%n$^%l$T%g$O%_$M%S$M%M$J%K$8%K$5%N$5%S$7%a$<%m$C%v$N%}$[&&$j&'%#&$%3%w%=%h%@%U%=%B%3%5%&%)$u$z$q$o$q$"
+  "c$o$a$Z$a#3$X$1$T$6$S$<$T$C$X$H$^$K$d$L$k$K$p$H$s$C$t$<$s$6$p$1$k$-$d$,$^$-#d%;%#|%l%f%|%Z&,%K&3%9&6%$&5$s&0$^&&$M%u$D%e$@%T$C%J$L%H$L%=$D%/$A$~$B$t$H"
+  "$m$O$j$Y$i$a$k$o$l${$o%)$u%3$}%;%+%@%6%A%B%?%K%9%L%:%L%>%O%@%[%@%^%?%^%=%V$g%V$c%W$[%Z$U%`$Q%f$P%o$R%w$X%|$d&$$r&$%#&#%5%y%C%o%O%Z%[%A%`%,%^$u%U$d%I$V"
+  "%8$M%#$J$f$L$S$R$D$[$7$h$-$w$'%-$%%D$(%N$+%V$/%W$/%Y$.%`$'%a$%%`$#%U#y%H#u%*#q$q#s$^#{$N$+$C$;$<$O$:$g$:$o$?%-$J%D$Z%V$o%e%*%m%B%p%X%m#2%;$S%C$_%E$g%G"
+  "$s%G%%%B%/%7%3%+%/%#%%$}$z${$o$z$c$z$_%#$S%/$O#e$g%#4%M$.%D$K%C$L$X$L$V$K$N$.$J$,$6$,$4$/$l&#$o&%%,&%%/&#%g$/%h$.%e$,%P$,#*$^$`%=$`%=$a$|%c${%d${%c$^$"
+  "a#f$e&#7%C%+%Q$}%Z$o%^$]%Y$H%N$8%<$/%&$,$C$,$@$.$@%~$C&%%$&%%;%~%M%u%W%g%[%Q%X%A%P%5%C%,#/$X%k$X%5%$%5%1%6%;%<%A%D%C%O%A%[%;%e%1%j%$%l$Z%l#0%=$I%C$R%E"
+  "$_%C$k%=$u%3${%%$}$Z$}$X${$X$B$Z$A%&$A%3$C#g$a$#V$Y$1$M$:$C$E$>$S$<$d$<%I$>%Y$C%h$M%s$Y%|$i&%$z&'%/&%%=%|%J%t%S%i%Y%Z%[%K%Z%I%X%H%E%G%C%I%C%J%@%X%9%d%"
+  "-%l$z%n$k%l$_%d$V%X$T%J$T$c$V$T$_$H$k$A$z$?%-$A%9$H%@$T%C$c%C$d%E$f%X$e%[$c%Y$R%S$D%J$9%=$1%/$,$z$*$i$,#h$c%#1$@$.$@%~$C&%%%&%%<%~%N%s%Z%c%^%N%^$_%Z$J"
+  "%N$:%<$/%%$,$C$,#1$Z$A%%$A%3$C%=$J%C$T%E$c%E%K%C%X%=%c%3%j%%%l$Z%l$X%k$X$B#i$_$#;%W%l$Z%l$X%k$X%5$Z%3%;%3%>%1%>$}%;${$Z${$X$z$X$B$Z$A%W$A%Z$>%Z$.%W$,$"
+  "C$,$@$.$@%~$C&%%W&%%Z%~%Z%o#j$U$#7%W%l$Z%l$X%k$X%5$Z%3%;%3%>%1%>$}%;${$Z${$X$z$X$.$V$,$C$,$@$.$@%~$C&%%W&%%Y%~%Y%o#k$b$#Z$Y$1$M$:$C$E$>$S$<$e$<%I$>%Y$"
+  "C%h$M%s$Y%|$i&%$z&'%/&%%=%|%J%t%S%i%Y%Z%[%L%[%I%X%G%E%G%C%I%C%K%@%Y%8%e%-%l$z%n$k%l$_%d$V%X$T%I$T$d$V$T$_$I$k$A${$?%.$A%9$H%@$R%C$`%C$s%A$u$|$u$y$w$y%"
+  "+$|%-%X%-%[%+%[$g%Y$T%S$E%J$:%7$.$z$*$i$,#l$j$#;%I&%%]&%%`%~%`$.%]$,%I$,%G$.%G$z%F${$Z${$X$z$X$.$V$,$C$,$@$.$@%~$C&%$V&%$X%~$X%5$Z%3%F%3%G%5%G%~#m#e$#"
+  "+$@$.$@%~$C&%$V&%$X%~$X$.$V$,$C$,#n$Y$#A$N$1$B$9$:$D$4$Q$2$a$2$s$5$u$H$u$J$s$J$a$M$R$T$H$`$A$n$?$|$A%+$H%3$R%5$a%5%~%8&%%K&%%M%~%M$a%K$Q%F$D%=$9%1$1%#"
+  "$,$n$*$^$,#o$c$#?$@$.$@%~$C&%$V&%$X%~$X%.$Y%-$Z%-%F&$%I&%%`&%%b&$%b%~%%%7%%%5%f$/%f$.%d$,%M$,%K$.$q%$$p%%$o%%$Y$i$X$h$X$.$V$,$C$,#p$V$#/$@$.$@%~$C&%$V"
+  "&%$X%~$X$B$Z$A%U$A%W$>%W$.%U$,$C$,#q$|$#>%Z&%%n&%%p%~%p$.%n$,%Z$,%W$.%W%U%V%T%2$y%/$x%&$x%#$y$Z%S$Y%T$X%S$X$.$V$,$C$,$@$.$@%~$C&%$V&%$Y&$%*%=%+%=%W&$#"
+  "r$q$#9%O&%%c&%%f%~%f$.%c$,%P$,%M$.$Z%S$Y%S$X%R$X$.$V$,$C$,$@$.$@%~$C&%$V&%$X&#%K$Z%L$Y%M$Z%M%~#s$e%#=$Y$1$M$:$D$F$>$U$<$g$<%F$>%W$D%f$M%r$Y%|$i&%${&'%"
+  "0&%%?%|%K%r%U%f%[%W%^%F%^$g%[$U%U$F%K$:%?$1%0$,${$*$i$,#5%:$I%B$U%E$f%E%G%B%V%:%d%.%l${%n$k%l$_%d$V%V$T%G$T$f$V$U$_$I$k$A${$>%.$A#t$]%#7%E%{%O%s%W%i%]"
+  "%]%^%M%]%?%W%3%O%)%D$~%8$y%)$w$W$w$W$.$T$,$B$,$?$.$?&#$B&%%*&%%8&$#/%=%7%C%A%E%M%C%Y%=%d%3%j%'%l$W%l$W%0$X%/%'%/%3%1#u$Z%#@%9%|%E%s%N%g%T%X%U%G%U$d%R$"
+  "O%I$>%:$2%'$+%&$*%&#o%##m$l#m$j#o$j$*$i$+$T$2$F$>$<$O$9$d$9%G$;%X$@%g$J%s$V%|$e&%$v&'%*&%#5%=%I%;%W%4%d%(%l$v%n$g%l$[%d$S%W$Q%I$Q$e$S$U$[$I$g$A$v$?%($"
+  "A%4$I%;$U%=$e#v$b%#>%G$.%#$y%#$z$Z$z$X$y$X$.$V$,$C$,$@$.$@%~$C&%%+&%%9&#%F%{%P%s%W%i%]%]%^%N%[%>%T%1%I%&%;$|%;${%`$/%`$.%^$,%I$,#0$X%k$X%2$Z%1%(%1%4%3"
+  "%=%9%C%B%E%N%C%Z%=%d%4%j%(%l$Z%l#w$[$#h$U$0$I$7$?$A$:$M$8$[$8$c$:$e$L$e$O$c$O$]$R$P$Z$G$h$A$y$?%,$A%7$F%>$N%@$Y%?$a%;$g%.$q%$$v$q$}$a%'$S%-$J%4$B%<$<%"
+  "G$;%T$?%h$J%w$]&$$u&'%*&%%9%}%F%u%O%k%U%_%W%P%W%K%T%I%A%I%?%K%?%O%<%[%4%f%(%l$t%n$f%m$[%h$T%`$R%U$S%M$V%G$d%>$o%9$~%3%2%,%?%&%I${%Q$s%V$h%X$Z%T$F%H$7%"
+  "5$-$w$*$f$,#x$X$#3%W%~%W%n%U%l%%%l%$%k%$$.$}$,$j$,$h$.$h%k$g%l$8%l$6%n$6%~$8&%%U&%#y$i$#A$]$1$P$:$F$E$A$S$?$e$?%~$A&%$T&%$W%~$W$d$Y$T$b$I$n$A$}$?%0$A%"
+  "<$I%D$T%G$d%G%~%I&%%]&%%`%~%`$e%^$S%W$E%N$:%A$1%2$,$}$*$l$,#z$_$#3$k$.$4%~$4&#$6&%$J&%$N&#$x$O$y$N$y$O%G&#%I&%%^&%%`%~%)$.%&$,$n$,#{%I$#@$c$.$2%~$2&#$"
+  "5&%$I&%$L&#$m$]$o$]%2&#%5&%%H&%%K&#%m$]%n$]&3&#&6&%&H&%&J&$&K%~%z$.%w$,%d$,%a$.%?%T%?%U%>%T$z$.$w$,$e$,#|$`$#?$5$-$5$/$i%($i%)$5%~$4&$$7&%$L&%$N&#$x%<"
+  "$y%<%E&#%I&%%^&%%`&$%`%~%+%)%+%'%`$/%`$.%^$,%I$,%E$.$y$q$x$q$N$.$L$,$7$,#}$Z$#5$j$/$j$w$5%~$4&#$6&%$K&%$N&#$u%5$w%5%A&#%D&%%Y&%%[&$%[%~%&$w%&$/%#$,$m$"
+  ",#~$R$#7$6$.$6$@$7$C%4%k%4%l$9%l$6%o$6%~$9&%%M&%%O%~%O%m%N%j$Q$B$Q$A%M$A%O$>%O$.%M$,$9$,$#$*$#3$4#j$4&8$7&:$l&:$o&8$o&($l&%$M&%$L&$$L#}$M#|$m#|$o#z$o#"
+  "j$m#h$7#h$$$2$#-%5$.%2$,${$,$y$.$=%~$<&#$?&%$R&%$T&#%4$/$%$*$#3%)#h$O#h$L#j$L#z$O#|$n#|$o#}$o&$$n&%$O&%$L&($L&8$O&:%)&:%+&8%+#j$&$:$#3$6$z$6$|$Z&#$^&%"
+  "$o&%$q&#%:$|%:${%8$y%($y%%${$g%h$e%h$J${$G$y$8$y$'$D$#+$2$.$2$<$5$?%E$?%G$<%G$.%E$,$5$,$(#W$#.$Y%c$X%b$V%a$I%a$F%c$4%~$4&$$6&%$G&%$J&#$X%d$)$I%#J%,%M%"
+  "6%F%=%>%B%4%C%(%C$.%A$,%.$,%+$.%+$8%*$8$v$.$a$*$O$,$B$3$9$?$6$P$9$b$C$o$S$x$j${%+${%+%&%*%0%%%7$y%<$m%=$d%<$[%9$V%5$S%.$P%,$<%/$:%1$?%>$J%I$Y%P$m%R${%"
+  "Q#2$}$E%)$M%+$W%+$g%*$h$o$h$a$f$V$b$P$Z$N$Q$O$I$T$C$]$?$g$>$s$@$*$R%#>%M$m%L$[%I$L%A$>%7$3%*$,$u$*$e$.$W$7$V$8$V$.$S$,$@$,$>$.$>%~$@&%$S&%$V%~$V%E$W%E"
+  "$e%O$u%R%*%P%8%I%B%>%I%/%L$}#3%5$m%3%#%-%1%$%;$s%=$f%:$]%1$X%#$V$m$X$Z$]$L$f$B$s$?%%$B%/$L%3$Z$+$L$#V$P$4$E$?$>$N$;$[$:$m$;$}$>%/$E%>$P%I$`%P$q%R%'%P%"
+  "6%I%B%>%I%1%K%)%H%&%5%#%3%%%2%)%.%1%(%8${%<$q%=$g%<$_%8$X%1$T%)$S$z$R$m$S$`$T$T$X$K$_$D$g$@$q$?${$@%($D%/$K%2$T%2$V%5$W%H$T%J$R%J$Q%I$L%B$>%6$3%'$,$q$"
+  "*$`$,$,$R%#>%4&%%G&%%I%~%I$.%G$,%4$,%1$.%1$8%0$7%#$.$o$*$_$,$P$3$F$>$?$L$;$[$:$m$;$}$>%/$E%>$O%I$^%P$o%R%#%O%0%E%1%E%1%~#3%1$m%/%#%+%1$~%:$q%=$d%;$Z%1"
+  "$T%#$R$m$T$Z$X$L$c$B$q$?$~$B%+$L%0$Y$-$N%#E%J$e%H$c$S$c$R$b$T$T$X$K$`$D$i$@$u$?%)$C%5$N%9$O%G$E%G$B%?$8%4$0%&$+$s$*$b$,$S$2$H$;$@$H$<$Y$:$m$;$}$=%-$D%"
+  "<$O%H$_%P$q%R%+%O%:%F%D%6%I$}#0$_%8$X%2$T%*$R$x$S$w%1$w%2$x%1%(%-%1%'%8${%<$q%=$g%<$.$$$#G$e%g$b%`$a%T$a%Q$b%P$|%P%#%N%#%=$|%:$b%:$a%9$a$.$_$,$J$,$H$."
+  "$H%9$G%:$6%:$4%=$4%N$6%P$G%P$H%Q$H%V$I%e$L%p$Q%x$Y%}$e&$$t&%$}&%%#%~%#%n$}%l$w%l$l%k$/$P%#K%3%P%F%P%I%N%I$2%G#|%A#n%8#c%$#Y$f#U$X#V$V#Y$V#k$W#l$Y#m$e#"
+  "m$w#o%'#u%.$#%1$3%1$8%/$8%#$/$m$,$]$.$N$4$C$?$<$N$:$[$9$m$:%#$=%1$C%?$N%I$[%P$k%R$~%O%/%F%0%E%1%F%1%N#<%0$^%1$d%1$v%0$|%/%)%,%1%&%8$z%<$q%=$g%<$_%8$X%"
+  "1$T%)$R${$Q$m$R$_$T$U$W$L$_$F$g$A$q$@$z$A%&$F%,$L%/$U$0$P$#?%<%F%E%8%H%&%H$.%E$,%2$,%0$.%0$}%.%-%)%5$|%;$q%=$g%;$^%5$W%-$V$}$V$.$S$,$@$,$>$.$>%~$@&%$S"
+  "&%$V%~$V%D$e%O$w%R%.%O$1#d%#3$@%j$=%o$<%u$=%|$@&%$F&($L&)$R&($X&%$[%|$]%u$[%o$X%j$R%f$L%e$F%f#+$@$/$@%N$B%P$U%P$X%N$X$/$U$,$B$,$2#b%#3$?%j$;%o$:%u$;%|"
+  "$?&%$D&($J&)$Q&($V&%$Y%|$Z%u$Y%o$V%j$Q%f$J%e$D%f#5#}#V#}#f$$#i$0#j$8#n$=#v$>$%$>%N$A%P$T%P$V%N$V$%$U#r$Q#g$K#^$A#W$4#T$$#S$3$H$#<$>$.$>%~$@&%$S&%$V%~$"
+  "V$y$W$y%*%O%-%P%C%P%E%O%E%M%$%(%$%'%J$/%K$.%H$,%4$,%1$.$p$s$o$s$V$X$V$.$S$,$@$,$4#_$#+$>$.$>%~$@&%$S&%$V%~$V$.$S$,$@$,$5%;$#V&*%G&2%9&5%'&5$.&2$,%|$,%"
+  "y$.%y$~%w%-%r%6%j%;%`%=%T%;%L%6%G%-%E%#%E$.%B$,%/$,%-$.%-$~%+%-%&%6$z%;$p%=$e%;$]%6$W%-$V%#$V$.$S$,$@$,$>$.$>%N$@%P$S%P$V%N$V%E$W%E$e%O$x%R%(%Q%1%M%9%"
+  "G%?%?%A%?%H%G%Q%M%[%Q%h%R%y%O$6$P$#?%<%F%E%8%H%&%H$.%E$,%2$,%0$.%0$}%.%-%)%5$|%;$q%=$g%;$^%5$W%-$V$}$V$.$S$,$@$,$>$.$>%N$@%P$S%P$V%N$V%D$e%O$w%R%.%O$7"
+  "$S%#;$Q$3$F$?$>$N$;$]$:$m$;$}$>%/$E%>$Q%I$a%P$s%R%(%P%6%I%B%>%I%/%M$}%N$m%M$]%I$N%B$?%6$3%($,$s$*$a$,#9%($D%.$K%3$T%5$`%5$z%3%(%/%1%(%8$|%<$r%=$h%<$`%"
+  "8$Y%1$T%($R$z$R$`$T$T$Y$K$`$D$i$@$s$?$|$@$8$T%#>%O$l%M$[%K$M%D$>%9$3%,$,$w$*$f$-$X$7$W$7$W#Z$T#W$B#W$?#Z$?%N$B%P$T%P$W%N$W%E$X%E$f%O$w%R%+%P%8%I%C%?%J"
+  "%0%M$}#3%6$m%5$~%0%0%&%:$t%=$g%:$^%0$Y%#$W$m$Y$Y$_$L$h$B$t$?%%$B%.$K%4$Y$9$T%#>%4%P%G%P%I%N%I#Z%G#W%4#W%1#Z%1$7%0$7%#$-$o$*$^$,$O$3$E$>$>$M$;$[$:$l$;$"
+  "}$?%0$F%?$P%I$_%P$o%R%#%O%0%E%1%E%1%N#3%1$m%0%#%+%0$~%:$q%=$c%:$X%0$T$~$R$m$T$Y$Z$K$d$B$q$?$~$B%+$L%/$Y$:$%$#8%)%N%*%K%&%9%#%7$u%9$q%9$g%6$^%0$W%($V$y"
+  "$V$.$S$,$@$,$>$.$>%N$@%P$S%P$V%N$V%@$e%M$v%Q$;$B$#`$P$/$F$4$>$;$:$D$8$M$8$P$:$R$L$R$O$P$O$N$Q$H$W$B$`$>$k$=$u$>$}$B%'$G%($N%'$T$~$Y$u$^$i$a$P$j$@$u$;$"
+  "~$9%-$<%<$F%H$U%O$j%Q$x%P%(%M%1%G%9%@%=%7%?%-%<%*%+%*%(%-%&%4$}%:$u%=$j%?$`%=$W%:$R%5$P%/$R%($W%$$`$|$m$x%)$p%9$d%?$[%@$P%=$@%3$4%#$-$k$*$]$,$<$$$#E${"
+  "%=$`%=$_%;$_$T$`$K$c$E$j$B$r$@$y$@$|$>$|$.$y$,$n$,$]$-$P$2$I$<$G$L$G%;$F%=$6%=$4%?$4%N$6%P$F%P$G%Q$G%p$I%r$[%r$_%p$_%Q$`%P${%P$}%N$}%?$=$N$#B%1%P%C%P%"
+  "F%N%F$.%C$,%1$,%.$.%.$8%-$8$|$.$j$*$^$+$S$/$I$5$B$=$=$G$<$T$<%N$>%P$Q%P$T%N$T$[$U$O$Z$F$d$A$o$?$z$A%'$G%,$P%.$[%.%N$>$C$#3$]$.$3%M$3%O$5%P$J%P$M%N$j$O"
+  "$k$N$k$O%+%N%-%P%C%P%E%M$x$.$u$,$`$,$?%'$#@$W$.$3%M$3%N$5%P$I%P$L%N$d$N$e$N$~%N%%%P%6%P%9%N%Q$N%S$N%l%N%o%P&&%P&(%O&(%M%`$.%^$,%I$,%F$.%.%'%-%(%-%'$q$"
+  ".$o$,$Z$,$@$E$#@$2$-$3$/$]$l$]$m$3%M$2%O$4%P$I%P$L%O$j%$$k%$%-%O%/%P%E%P%G%O%G%M$y$m$y$l%G$/%G$.%E$,%1$,%.$.$m$X$l$Y$k$X$M$.$J$,$4$,$A$?$#@$8#X$8#h$:#"
+  "j$;#j$K#l$T#u$X#}$]$+$]$-$2%M$2%O$4%P$H%P$K%N$h$K$i$J$j$K%*%N%-%P%A%P%C%M$q$#$k#p$e#f$_#^$V#Y$J#V$<#U$:#U$B$9$#6$4$.$4$C$x%9$x%:$7%:$5%=$5%N$7%P%7%P%9"
+  "%N%9%<%8%9$P$C$P$B%7$B%9$?%9$.%7$,$6$,$C#v$#S$L#o$F#x$E$)$E$_$D$h$A$o$=$s$7$u$4$x$4%+$7%-$=%/$A%4$D%:$E%C$E%x$F&*$L&3$T&8$b&:$t&:$w&8$w&($t&%$l&%$d&#$"
+  "_%y$^%p$^%A$]%6$Z%.$V%($P%$$P%#$V${$Z$u$]$l$^$b$^$2$_$($d#~$l#|$t#|$w#z$w#j$t#h$b#h$T#i$D#P$#+$6#v$6&2$9&4$L&4$N&2$N#v$L#t$9#t$E#v$#P$7#h$4#j$4#z$7#|$"
+  "@#|$E#}$J$%$M$*$N$2$N$l$Q$u$U${$[%#$[%$$U%($Q%.$N%6$N%p$L%y$G&#$@&%$7&%$4&($4&8$7&:$I&:$V&8$_&3$e&*$g%x$g%:$j%3$n%/$t%-$w%+$w$x$t$u$n$s$j$o$g$h$g$)$e#"
+  "x$_#o$V#i$I#h$F$H$#?$x$f$l$l$a$q$W$s$M$p$E$i$D$i$B$h$7$o$6$s$;${$B%&$L%*$V%,$b%*$m%%$r$~${$z%'$y%/${%7%'%:%'%F${%G$x%B$p%;$j%2$e%($d%1$g'#4%M$.%D$K%C$"
+  "L$X$L$V$K$N$.$J$,$6$,$4$/$l&#$o&%%,&%%/&#%g$/%h$.%e$,%P$,#*$^$`%=$`%=$a$|%c${%d${%c$^$a#3%+&>%'&D%&&J%'&P%+&V%0&Y%6&Z%<&Y%A&V%E&P%F&J%E&D%A&>%<&;%6&:%"
+  "0&;#3$X&>$U&D$T&J$U&P$X&V$^&Y$e&Z$k&Y$p&V$s&P$u&J$s&D$p&>$k&;$e&:$^&;%C$e'#=$Y$1$M$:$D$F$>$U$<$g$<%F$>%W$D%f$M%r$Y%|$i&%${&'%0&%%?%|%K%r%U%f%[%W%^%F%^"
+  "$g%[$U%U$F%K$:%?$1%0$,${$*$i$,#5%:$I%B$U%E$f%E%G%B%V%:%d%.%l${%n$k%l$_%d$V%V$T%G$T$f$V$U$_$I$k$A${$>%.$A#3%*&>%&&D%%&J%&&P%*&V%/&Y%5&Z%<&Y%A&V%D&P%E&J"
+  "%D&D%A&>%<&;%5&:%/&;#3$W&>$T&D$S&J$T&P$W&V$]&Y$d&Z$j&Y$o&V$s&P$t&J$s&D$o&>$j&;$d&:$]&;%I$i&#A$]$1$P$:$F$E$A$S$?$e$?%~$A&%$T&%$W%~$W$d$Y$T$b$I$n$A$}$?%"
+  "0$A%<$I%D$T%G$d%G%~%I&%%]&%%`%~%`$e%^$S%W$E%N$:%A$1%2$,$}$*$l$,#3%,&>%)&D%(&J%)&P%,&V%1&Y%8&Z%>&Y%C&V%G&P%H&J%G&D%C&>%>&;%8&:%1&;#3$Z&>$V&D$U&J$V&P$Z&"
+  "V$`&Y$f&Z$m&Y$r&V$u&P$v&J$u&D$r&>$m&;$f&:$`&;%Q$I'#J%,%M%6%F%=%>%B%4%C%(%C$.%A$,%.$,%+$.%+$8%*$8$v$.$a$*$O$,$B$3$9$?$6$P$9$b$C$o$S$x$j${%+${%+%&%*%0%%"
+  "%7$y%<$m%=$d%<$[%9$V%5$S%.$P%,$<%/$:%1$?%>$J%I$Y%P$m%R${%Q#2$}$E%)$M%+$W%+$g%*$h$o$h$a$f$V$b$P$Z$N$Q$O$I$T$C$]$?$g$>$s$@#3$y%k$u%p$t%v$u%}$y&&$~&)%(&*"
+  "%/&)%4&&%7%}%8%v%7%p%4%k%/%g%(%f$~%g#3$J%k$G%p$F%v$G%}$J&&$O&)$V&*$]&)$b&&$f%}$g%v$f%p$b%k$]%g$V%f$O%g%d$O'#;$Q$3$F$?$>$N$;$]$:$m$;$}$>%/$E%>$Q%I$a%P$"
+  "s%R%(%P%6%I%B%>%I%/%M$}%N$m%M$]%I$N%B$?%6$3%($,$s$*$a$,#9%($D%.$K%3$T%5$`%5$z%3%(%/%1%(%8$|%<$r%=$h%<$`%8$Y%1$T%($R$z$R$`$T$T$Y$K$`$D$i$@$s$?$|$@#3$|%"
+  "k$x%p$w%v$x%}$|&&%%&)%+&*%2&)%7&&%:%}%;%v%:%p%7%k%2%g%+%f%%%g#3$M%k$J%p$I%v$J%}$M&&$R&)$Y&*$`&)$e&&$i%}$j%v$i%p$e%k$`%g$Y%f$R%g%j$O&#B%1%P%C%P%F%N%F$."
+  "%C$,%1$,%.$.%.$8%-$8$|$.$j$*$^$+$S$/$I$5$B$=$=$G$<$T$<%N$>%P$Q%P$T%N$T$[$U$O$Z$F$d$A$o$?$z$A%'$G%,$P%.$[%.%N#3$|%k$x%p$w%v$x%}$|&&%%&)%+&*%2&)%7&&%:%}"
+  "%;%v%:%p%7%k%2%g%+%f%%%g#3$M%k$J%p$I%v$J%}$M&&$R&)$Y&*$`&)$e&&$i%}$j%v$i%p$e%k$`%g$Y%f$R%g%L$U$#[$>$.$>%N$A%e$L%u$^&$$t&'%.&$%?%v%J%g%N%S%M%G%I%=%B%5%"
+  "9%/%9%.%C%(%J$z%O$m%P$_%L$I%A$9%/$/$r$,$e$,$c$.$c$>$e$@$t$@%%$C%0$I%6$S%8$a%6$n%0$x%'%#$w%%$j%%$g%'$g%5$j%8$w%8%&%:%/%?%4%G%6%R%4%^%/%g%%%m$u%n$i%m$_%"
+  "g$X%^$V%P$V$.$S$,$@$,%V$N&#E%J$e%H$c$S$c$R$b$T$T$X$K$`$D$i$@$u$?%)$C%5$N%9$O%G$E%G$B%?$8%4$0%&$+$s$*$b$,$S$2$H$;$@$H$<$Y$:$m$;$}$=%-$D%<$O%H$_%P$q%R%+"
+  "%O%:%F%D%6%I$}#0$_%8$X%2$T%*$R$x$S$w%1$w%2$x%1%(%-%1%'%8${%<$q%=$g%<#-$c%b$c%d$r&#$u&%%*&%%,&$%+%~$v%c$s%a$e%a%U$N&#E%J$e%H$c$S$c$R$b$T$T$X$K$`$D$i$@$"
+  "u$?%)$C%5$N%9$O%G$E%G$B%?$8%4$0%&$+$s$*$b$,$S$2$H$;$@$H$<$Y$:$m$;$}$=%-$D%<$O%H$_%P$q%R%+%O%:%F%D%6%I$}#0$_%8$X%2$T%*$R$x$S$w%1$w%2$x%1%(%-%1%'%8${%<$"
+  "q%=$g%<#-$y%b$w%a$j%a$g%c$T%~$T&$$V&%$g&%$k&#$y%d$y$'%#;$G%O$>%U$8%_$4%h$2%s$4%~$8&,$>&4$G&;$P&?$[&@$g&?$q&;$z&4%$&,%(%~%)%s%(%h%$%_$z%U$q%O$g%K$[%I$P"
+  "%K#3$n%b$s%j$u%s$s%}$n&)$f&.$[&0$R&.$J&)$D%}$B%s$D%j$J%b$R%[$[%Y$f%[%$#Z$#3$<$h$9$m$8$t$9$z$<%#$A%'$H%($N%'$S%#$V$z$X$t$V$m$S$h$N$e$H$d$A$e$r%A&#;$i$6"
+  "$U$C$H$V$?$m$<%)$?%A$H%V$U%j$i%w%#&$%;&'%S&$%j%w%}%j&/%V&8%A&;%)&8$m&/$V%}$C%j$6%S$-%;$*%#$-#;%b$D%q$O%|$_&'$q&*%)&'%<%|%N%q%^%b%i%O%p%;%r%'%p$q%i$c%^"
+  "$V%N$O%<$M%)$O$q$V$_$c$O$q$D%'$=%;$:%O$=#C%'$_$}$h${$s${%;$}%F%'%N%0%S%;%U%G%S%P%N%V%F%X%;%V%9%M%9%K%<%F%E%;%I%1%F%-%<%-$q%1$h%;$d%F$h%K$q%M$t%V$t%X$r"
+  "%V$g%P$_%G$Y%;$W%0$Y$H$h$#m%@$F%F$N%I$X%L$Z%`$W%b$T%[$B%P$5%@$-%+$*$x$+$k$0$`$8$W$C$R$O$P$_$P$o$>$o$<$r$<$z$>$}$P$}$P%0$>%0$<%3$<%;$>%=$P%=$P%N$R%^$W%"
+  "j$`%u$k%}$x&%%+&'%@&$%P%x%]%j%b%W%`%U%L%R%K%R%I%T%F%_%@%g%7%m%+%n${%l$r%f$l%[$i%O$i%?$k%=%G%=%I%;%G%2%D%0$k%0$i%/$i$~$k$}%?$}%A$z%>$q%;$o$k$o$i$n$i$^$"
+  "l$Q$r$G${$A%+$?%7$@";
 
-// ---- icons, r = half size
+struct UiGlyph{ float advance=0; int firstPoint=0,firstContour=0,contours=0,firstBand=0,bands=0; };
+struct UiBand{ float y0,y1,l0,r0,l1,r1; };
+struct UiFont{ UiGlyph glyph[256]; v2 point[4200],normal[4200]; short contour[320]; UiBand band[4200]; };
+static UiFont uiFont;
+static bool uiFontOk=false;
+static float uiWt=.98f;
+const float uiFontUnit=.004f,uiFontEm=1.03f;
+
+static int uiFontBands(int firstPoint,int firstContour,int contours,UiBand*out,int room){
+  static float ys[256]; int n=0,p=firstPoint,count=0;
+  for(int c=0;c<contours;c++)for(int k=0;k<uiFont.contour[firstContour+c]&&n<256;k++)ys[n++]=uiFont.point[p++].y;
+  std::sort(ys,ys+n); n=(int)(std::unique(ys,ys+n)-ys);
+  for(int b=0;b+1<n;b++){
+    struct Cross{float top,bottom;} cross[24]; int m=0; float a=ys[b],z=ys[b+1]; p=firstPoint;
+    for(int c=0;c<contours;c++){ int len=uiFont.contour[firstContour+c];
+      for(int k=0;k<len;k++){ v2 s=uiFont.point[p+k],e=uiFont.point[p+(k+1)%len]; if(s.y>e.y)std::swap(s,e);
+        if(s.y<=a&&e.y>=z&&e.y>s.y&&m<24){ float d=(e.x-s.x)/(e.y-s.y); cross[m++]={s.x+d*(a-s.y),s.x+d*(z-s.y)}; } }
+      p+=len; }
+    std::sort(cross,cross+m,[](const Cross&l,const Cross&r){return l.top+l.bottom<r.top+r.bottom;});
+    for(int k=0;k+1<m&&count<room;k+=2)out[count++]={a,z,cross[k].top,cross[k+1].top,cross[k].bottom,cross[k+1].bottom};
+  }
+  return count;
+}
+
+static void uiFontInit(){
+  uiFontOk=true; const char*s=uiFontData; int points=0,contours=0,bands=0;
+  auto digit=[&]{int c=(uint8_t)*s++;return c>92?c-36:c-35;};
+  auto number=[&]{int hi=digit();return hi*91+digit();};
+  while(*s){
+    UiGlyph&g=uiFont.glyph[number()&255]; g.advance=number()*uiFontUnit; g.firstPoint=points; g.firstContour=contours; g.contours=digit();
+    for(int c=0;c<g.contours;c++){
+      int n=number(),first=points; uiFont.contour[contours++]=(short)n;
+      for(int k=0;k<n;k++){ float x=(float)(number()-100); uiFont.point[points++]={x*uiFontUnit,-(float)(number()-100)*uiFontUnit}; }
+      for(int k=0;k<n;k++){
+        v2 a=uiFont.point[first+(k+n-1)%n],b=uiFont.point[first+k],e=uiFont.point[first+(k+1)%n],d0=norm(b-a),d1=norm(e-b),m=norm(d0+d1);
+        v2 out{m.y,-m.x}; uiFont.normal[first+k]=out/std::max(.45f,dot(m,d0));
+      }
+    }
+    g.firstBand=bands; g.bands=uiFontBands(g.firstPoint,g.firstContour,g.contours,uiFont.band+bands,4200-bands); bands+=g.bands;
+  }
+  uiFont.glyph[' '].advance=.23f;
+}
+
+static int uiNextChar(const char*&s){
+  int c=(uint8_t)*s; if(!c)return -1; s++;
+  if(c<128)return c<33?' ':c;
+  int d=(uint8_t)*s; if(d)s++;
+  if(c==0xC3)return 0xC0|(d&63);
+  if(c==0xC2)return 0x80|(d&63);
+  int e=(uint8_t)*s; while((*s&0xC0)==0x80)s++;
+  if(c==0xE2&&d==0x82&&e==0xAC)return 0x80;
+  if(c==0xE2&&d==0x80)return e==0x93||e==0x94?'-':e==0x98||e==0x99?'\'':e>=0x9C&&e<=0x9E?'"':' ';
+  return ' ';
+}
+
+static float uiTextW(float px,const char*s){
+  if(!uiFontOk)uiFontInit(); float w=0; for(int c;(c=uiNextChar(s))>=0;)w+=uiFont.glyph[c].advance; return w*px*uiFontEm;
+}
+
+static void uiGlyphDraw(const UiGlyph&g,v2 at,float em,float grow,uint32_t c){
+  uint32_t clear=c&0xffffff;
+  for(int k=0;k<g.bands;k++){ const UiBand&b=uiFont.band[g.firstBand+k]; float y0=at.y+b.y0*em,y1=at.y+b.y1*em;
+    uiQuad4({at.x+b.l0*em,y0,0,0,c},{at.x+b.r0*em,y0,0,0,c},{at.x+b.r1*em,y1,0,0,c},{at.x+b.l1*em,y1,0,0,c}); }
+  int first=g.firstPoint;
+  for(int k=0;k<g.contours;k++){ int n=uiFont.contour[g.firstContour+k];
+    for(int j=0;j<n;j++){ int i=first+j,o=first+(j+1)%n; v2 a=at+uiFont.point[i]*em,b=at+uiFont.point[o]*em,na=uiFont.normal[i],nb=uiFont.normal[o];
+      v2 a0=a-na*.3f,b0=b-nb*.3f,a1=a+na*grow,b1=b+nb*grow,a2=a1+na*.9f,b2=b1+nb*.9f;
+      if(grow>.05f)uiQuad4({a0.x,a0.y,0,0,c},{b0.x,b0.y,0,0,c},{b2.x,b2.y,0,1,c},{a2.x,a2.y,0,1,c});
+      else uiQuad4({a0.x,a0.y,0,0,c},{b0.x,b0.y,0,0,c},{b2.x,b2.y,0,0,clear},{a2.x,a2.y,0,0,clear}); }
+    first+=n; }
+}
+
+int uiText(float x,float y,float px,uint32_t col,const char*s,int al){
+  if(!s||px<1)return 0; float w=uiTextW(px,s),em=px*uiFontEm; if(al==1)x-=w*.5f; else if(al==2)x-=w;
+  float grow=std::max(0.f,uiWt-.98f)*.045f*px; y+=px*.86f;
+  for(int c;(c=uiNextChar(s))>=0;){ const UiGlyph&g=uiFont.glyph[c]; uiGlyphDraw(g,{x,y},em,grow,col); x+=g.advance*em; }
+  return (int)ceilf(w);
+}
+static int uiFit(float x,float y,float px,uint32_t c,const char*s,int al,float maxW){ float w=uiTextW(px,s); if(w>maxW){float p=px*maxW/w;y+=(px-p)*.5f;px=p;} return uiText(x,y,px,c,s,al); }
+static void uiBold(float x,float y,float px,uint32_t c,const char*s,int al=0){ float o=uiWt; uiWt=1.35f; uiText(x,y,px,c,s,al); uiWt=o; }
+
 enum{UI_JUMP,UI_BOARD,UI_OLLIE,UI_BRAKE,UI_DOOR,UI_U,UI_BOTTLE,UI_PAUSE,UI_WHEEL,UI_BIKE,UI_SCOOT,UI_CAR,UI_TRAM,UI_BOAT};
 static void uiIcon(int k,float x,float y,float r,uint32_t c){ float w=r*.15f;
   auto board=[&](float y){ v2 p[6]={{x-r,y-r*.28f},{x-r*.8f,y-r*.06f},{x-r*.55f,y},{x+r*.55f,y},{x+r*.8f,y-r*.06f},{x+r,y-r*.28f}}; uiStroke(p,6,w,c); uiDisc(x-r*.5f,y+r*.33f,r*.19f,c); uiDisc(x+r*.5f,y+r*.33f,r*.19f,c); };
@@ -94,85 +241,442 @@ static void uiIcon(int k,float x,float y,float r,uint32_t c){ float w=r*.15f;
     case UI_BOAT:{ v2 p[4]={{x-r,y+r*.1f},{x+r,y+r*.1f},{x+r*.65f,y+r*.55f},{x-r*.7f,y+r*.55f}}; uiStroke(p,4,w,c,true); v2 q[4]={{x-r*.55f,y+r*.1f},{x-r*.55f,y-r*.4f},{x+r*.4f,y-r*.4f},{x+r*.55f,y+r*.1f}}; uiStroke(q,4,w,c); uiLine(x-r*.9f,y+r*.9f,x+r*.9f,y+r*.9f,w*.7f,c); break; }
     case UI_WHEEL: uiRing(x,y,r*.85f,w,c); uiDisc(x,y,r*.22f,c); uiLine(x-r*.8f,y,x+r*.8f,y,w*.8f,c); uiLine(x,y,x,y+r*.8f,w*.8f,c); break; } }
 
-// ---- layout shared by input and drawing
-struct UiBtn{ float x,y,w,h; int id; const char*t; }; static UiBtn uiB[28]; static int uiBn=0;
-static int uiRole[10]; static v2 uiLast[10]; static bool uiFired[10]; static v2 uiAcc[10]; static int uiHot=-1; static int uiStick=-1; static v2 uiStickO,uiStickP,uiLookQ; static float uiGas=0,uiBrk=0,uiSteerV=0;
-static double uiT0=0,uiActT=-9,uiBoardT=-9,uiRadT=-9,uiHornT=-9,uiTouchT=0,uiTap[3]={-9,-9,-9}; static bool uiGraph=false,uiStarted=false; static double uiChgT=-99; static int uiPrevState=-1,uiResume=GS_PLAY; static float uiDt=.016f,uiVis=1;
-enum{UR_NONE,UR_STICK,UR_LOOK,UR_ACT,UR_USE,UR_BOARD,UR_MENU,UR_PAUSE,UR_PEDAL,UR_DEAD,UR_CAM,UR_CHIP,UR_SHUT,UR_HOUR,UR_DATE,UR_MAP,UR_WHEEL,UR_HB,UR_RADIO,UR_LEVER,UR_HANDLE};
-enum{UH_MOVE,UH_LOOK,UH_ACT,UH_BOARD,UH_GAS,UH_STEER,UH_HB,UH_N}; static float uiHint[UH_N]={1,1,1,1,1,1,1}; static bool uiUsed[UH_N]; static float uiHintT[UH_N]; static int uiHintM=-1;
-static bool uiRail(){return gState==GS_PLAY&&trRiding();} static bool uiCar(){return gState==GS_PLAY&&gPl.mode==MD_VEHICLE&&!trRiding();} static float uiR(){return gW-gInsetR;}
-static v2 uiHome(){float s=uiS();return{gInsetL+105*s,gH-105*s};}
-static v2 uiActC(){float s=uiS();if(uiCar())return{uiR()-66*s,gH-206*s};return{uiR()-78*s,gH-82*s};} static v2 uiBoardC(){float s=uiS();return{uiR()-168*s,gH-62*s};} static v2 uiPauseC(){float s=uiS();return{uiR()-38*s,36*s};} static v2 uiCamC(){float s=uiS();return{uiR()-86*s,36*s};} static v2 uiMapC(){float s=uiS();return{gInsetL+66*s,62*s};}
-static v2 uiRadC(){float s=uiS();return{gInsetL+56*s,gH-180*s};} static v2 uiHornC(){float s=uiS();return{gInsetL+124*s,gH-180*s};} static v2 uiShutC(){float s=uiS();return{uiR()-74*s,gH*.5f};}
-static float uiTextW(float px,const char*s); static const char*uiNowS="Back to now"; static UiBtn uiNowR(){float s=uiS();return{gW*.5f+42*s,2*s,uiTextW(12*s,uiNowS)+30*s,60*s,0,nullptr};} static UiBtn uiGasR(){float s=uiS();return{uiR()-24*s-84*s,gH-20*s-132*s,84*s,132*s,0,nullptr};} static UiBtn uiBrkR(){float s=uiS();return{uiR()-24*s-84*s-12*s-84*s,gH-20*s-104*s,84*s,104*s,0,nullptr};}
+
+struct UiBtn{ float x,y,w,h; };
+static int uiRole[10]; static v2 uiLast[10]; static bool uiFired[10]; static v2 uiAcc[10]; static int uiStick=-1; static v2 uiStickO,uiStickP,uiLookQ; static float uiSteerV=0;
+static double uiT0=0,uiRadT=-9,uiHornT=-9,uiTouchT=0; static int uiPrevState=-1,uiResume=GS_PLAY; static float uiDt=.016f;
+
+enum{UR_NONE,UR_STICK,UR_LOOK,UR_ACT,UR_USE,UR_BOARD,UR_PAUSE,UR_PEDAL,UR_DEAD,UR_CAM,UR_SHUT,UR_MAP,UR_WHEEL,UR_HB,UR_RADIO,UR_LEVER};
+static bool uiCar(){return gState==GS_PLAY&&gPl.mode==MD_VEHICLE&&!trRiding();}
+static float uiR(){return gW-gInsetR;}
+static v2 uiPauseC(){float s=uiS();return{uiR()-38*s,38*s};}
+static v2 uiShutC(){float s=uiS();return{uiR()-74*s,gH*.5f};}
+static v2 uiMiniC(){float s=uiS();return{gInsetL+60*s,58*s};}
 static bool uiHas(const char*h,const char*n){ for(;*h;h++){int i=0;while(n[i]&&(h[i]|32)==(n[i]|32))i++;if(!n[i])return true;} return false; }
-static int uiPIcon(){ const char*p=gPrompt; if(!strncmp(p,"Get",3)||!strncmp(p,"Leave",5)||!strncmp(p,"Exit",4))return UI_DOOR; if(!strncmp(p,"Ride",4))return uiHas(p,"tram")||p[5]=='M'?UI_TRAM:UI_U; if(strncmp(p,"Take",4))return UI_BOTTLE;
-  return uiHas(p,"tram")?UI_TRAM:uiHas(p,"boat")||uiHas(p,"schiff")?UI_BOAT:uiHas(p,"scooter")||uiHas(p,"roller")||uiHas(p,"vespa")?UI_SCOOT:uiHas(p,"bike")||uiHas(p,"bicycle")||uiHas(p,"rad")?UI_BIKE:UI_CAR; }
-static const char*uiPText(){ static char o[56]; int k=uiPIcon(); if((k==UI_BIKE||k==UI_SCOOT)&&!strncmp(gPrompt,"Take ",5)){snprintf(o,56,"Fahren: %s",gPrompt+5);return o;} return gPrompt; }
-static UiBtn uiUseR(){ float s=uiS(); bool c=uiCar()||uiRail(); float px=(c?15:18)*s,w=std::max(130*s,uiTextW(px,uiPText())+(c?66:92)*s),mx=std::max(200*s,gW*.4f); w=std::min(w,mx); return {uiR()-24*s-w,uiRail()?gH-88*s:c?gH-306*s:gH*.5f-46*s,w,64*s,0,nullptr}; }
+static int uiRideIcon(){ const char*p=gPrompt; return uiHas(p,"tram")?UI_TRAM:uiHas(p,"boat")||uiHas(p,"schiff")?UI_BOAT:uiHas(p,"scooter")||uiHas(p,"roller")||uiHas(p,"vespa")?UI_SCOOT:uiHas(p,"bike")||uiHas(p,"bicycle")||uiHas(p,"rad")?UI_BIKE:UI_CAR; }
+struct UiAction{ char name[64]; UiBtn box; bool on; };
+static UiAction uiAction(){
+  UiAction a{}; float s=uiS(); int icon=uiRideIcon(); a.on=gPrompt[0]&&!gCamMode&&!(uiCar()&&gPl.veh>=0&&fabsf(vehSpeed(gPl.veh))>2.3f);
+  if(!strncmp(gPrompt,"Take ",5))snprintf(a.name,64,"%s %s",icon==UI_BIKE||icon==UI_SCOOT||icon==UI_TRAM?"Ride":icon==UI_BOAT?"Sail":"Drive",gPrompt+5); else snprintf(a.name,64,"%s",gPrompt);
+  float w=std::min(uiTextW(17*s,a.name)+74*s,gW*.42f); a.box={gW*.5f-w*.5f,gH-76*s,w,54*s}; return a;
+}
 static bool uiIn(const UiBtn&b,float x,float y){return x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h;}
-// the dial: own copy of the chosen moment; the world glides after it
-static float uiWh=12; static int uiWd=0,uiWx0=WX_LIVE; static bool uiWlive=true,uiWdirty=false; static double uiWt0=0; const int uiMD[13]={0,31,59,90,120,151,181,212,243,273,304,334,365};
+const int uiMD[13]={0,31,59,90,120,151,181,212,243,273,304,334,365};
 static void uiDoy(int d,int&m,int&day){ d=std::clamp(d,0,364); m=1; while(m<12&&d>=uiMD[m])m++; day=d-uiMD[m-1]+1; }
 static int uiDoyOf(int m,int d){ return std::min(364,uiMD[std::clamp(m,1,12)-1]+std::min(d,uiMD[std::clamp(m,1,12)]-uiMD[std::clamp(m,1,12)-1])-1); }
 static float uiNoon(int d){ float b=2*PI*(d-81)/364.f,E=9.87f*sinf(2*b)-7.53f*cosf(b)-1.5f*sinf(b); return 12.106f-E/60+(d>=87&&d<298?1:0); }
 static float uiEl(int d,float h){ const float la=52.51f*PI/180; float de=-23.44f*PI/180*cosf(2*PI*(d+11)/365.25f); return asinf(sinf(la)*sinf(de)+cosf(la)*cosf(de)*cosf((h-uiNoon(d))*PI/12))*180/PI; }
 static float uiHalf(int d){ const float la=52.51f*PI/180; float de=-23.44f*PI/180*cosf(2*PI*(d+11)/365.25f); return acosf(clampf((-.01454f-sinf(la)*sinf(de))/(cosf(la)*cosf(de)),-1,1))*12/PI; }
-static void uiWorldSync(){ uiWh=gWorld.hour; uiWd=uiDoyOf(gWorld.month,gWorld.day); uiWx0=gWorld.wx; uiWlive=gWorld.live; }
-static void uiWorldSend(bool now){ uiWlive=false; uiWdirty=true; double t=plNow(); if(now||t-uiWt0>.05){ int m,d; uiDoy(uiWd,m,d); wdSet(std::min(uiWh,23.99f),m,d,uiWx0); uiWt0=t; uiWdirty=false; } }
-struct UiDial{float x0,x1,yh,up,dn,ym;}; static UiDial uiDg(){ float s=uiS(),a=112*s,b=gH-138*s; return{gInsetL+40*s,uiR()-40*s,a+(b-a)*.66f,(b-a)*.62f/62,(b-a)*.27f/62,gH-106*s}; }
-static v2 uiSignC(int i);
-static int uiGo2=-1;
-static bool uiSet=false,uiSetQ=false; static void uiLayout(){ float s=uiS(),L=gInsetL+36*s,R=uiR()-36*s; uiBn=0; auto add=[&](float x,float y,float w,float h,int id,const char*t){uiB[uiBn++]={x,y,w,h,id,t};};
-  if(gState==GS_MENU){ for(int i=0;i<6;i++){v2 c=uiSignC(i);float w=(uiR()-gInsetL-40*s)/6;add(c.x-w*.5f,c.y-50*s,w,100*s,i,nullptr);} }
-  else if(gState==GS_PAUSE&&uiSet){ float w=(R-L)/4,y=122*s,h=(gH-y-10*s)/3; for(int i=0;i<6;i++)add(L+i*(R-L)/6+4*s,52*s,(R-L)/6-8*s,64*s,i,nullptr); for(int i=0;i<11;i++)add(L+(i&3)*w+5*s,y+(i>>2)*h+4*s,w-10*s,h-8*s,60+i,nullptr); add(L+3*w+5*s,y+2*h+4*s,w-10*s,h-8*s,72,nullptr); }
-  else if(gState==GS_PAUSE){ const int id[7]={10,11,15,16,12,13,14}; float w=(R-L)/7; for(int i=0;i<7;i++)add(L+i*w,gH*.62f-64*s,w,140*s,id[i],nullptr); }
-  else if(gState==GS_CREDITS)add(gW*.5f-80*s,gH-84*s,160*s,64*s,20,"Back");
-  else if(gState==GS_ALBUM)add(uiR()-72*s,2*s,68*s,68*s,51,"x");
-  else if(gState==GS_WORLD){ add(uiR()-72*s,2*s,68*s,68*s,51,"x"); float lw=std::min(236*s,(R-L)*.32f),g=std::min(60*s,(R-L-lw-16*s)/8); { const int gl[3]={WX_CLEAR,WX_CLOUDY,WX_RAIN}; g=64*s; for(int i=0;i<3;i++)add(L-8*s+i*(g+6*s),gH-68*s,g,64*s,40+gl[i],nullptr); } add(R-lw,gH-66*s,lw,58*s,50,"Live · now in Berlin"); } }
-static const uint8_t uiFk[11]={0,1,10,2,3,4,5,6,7,8,9}; static void uiClick(int id){ if(id>=60&&id<71){ funSet(uiFk[id-60]); plHaptic(HP_POP); auPlay(id&1?SN_COIN:SN_OLLIE,.4f); return; } auPlay(id==10?SN_BELL:SN_COIN,id==10?.4f:.12f); plHaptic(HP_SOFT); if(id<6){uiStarted=true;uiGo2=id;auPlay(SN_BELL,.35f);plHaptic(HP_POP);} else if(id>=30&&id<35){ int k=id-30; const float h[5]={23.983f,19.67f,16.4f,4.83f,0}; const int d[5]={364,120,332,171,0},w[5]={WX_CLEAR,WX_CLEAR,WX_SNOW,WX_CLEAR,WX_CLEAR}; if(k==4)uiWh=uiNoon(uiWd)+uiHalf(uiWd)+.5f; else {uiWh=h[k];uiWd=d[k];} uiWx0=w[k]; uiWorldSend(true); }
-  else if(id>40&&id<49){ uiWx0=id-40; uiWorldSend(true); }
-  else switch(id){ case 5:gState=GS_PLAY;break; case 10:gState=uiResume;break; case 11:gState=GS_MENU;break; case 12:gSound=!gSound;plHaptic(HP_TICK);break; case 13:uiSet=true;break; case 72:uiSet=false;if(uiSetQ){uiSetQ=false;gState=uiResume;}break; case 14:gState=GS_CREDITS;break; case 15:uiWorldSync();gState=GS_WORLD;break; case 16:gState=GS_ALBUM;break; case 20:gState=GS_PAUSE;break; case 50:wdSetLive();uiWlive=true;uiWdirty=false;break; case 51:gState=uiResume;break; } }
-
-// ---- springs and touchable things
 static void uiBurst(v2 p,int k,v2 d);
 struct UiSp{ float x=0,v=0; void to(float t,float k,float c){ float h=uiDt*.25f; for(int i=0;i<4;i++){v+=((t-x)*k-v*c)*h;x+=v*h;} } };
 static void uiCrit(UiSp&q,float t,float w,float dt){ float d=q.x-t,j=q.v+w*d,e=expf(-w*dt); q.x=t+(d+j*dt)*e; q.v=(q.v-w*j*dt)*e; }
-static UiSp uiMvX,uiMvY,uiJmp,uiJmpUp,uiJmpL,uiStepS; static float uiJmpC=0,uiGasHold=0; static double uiJmpT0=0,uiGasT=-9,uiAirT=-9; static int uiJmpN=0; static bool uiJmpOn=false,uiAirUi=false,uiVFly=false,uiLk[10]; static v2 uiAirF{0,0},uiLast2{0,0};
+static UiSp uiMvX,uiMvY,uiJmp,uiJmpUp,uiStepS; static float uiJmpC=0,uiGasHold=0; static double uiJmpT0=0,uiGasT=-9,uiAirT=-9; static int uiJmpN=0; static bool uiJmpOn=false,uiAirUi=false,uiVFly=false,uiLk[10]; static v2 uiAirF{0,0},uiLast2{0,0};
 static v2 uiJmpP(){float s=uiS();return{uiR()-96*s,gH-96*s};} static v2 uiStepC(){float s=uiS();return{uiR()-188*s,gH-56*s};}
 static void uiPopJ(){ uiJmpUp.v=15; uiJmpOn=false; uiJmpC=0; plHaptic(HP_POP); uiBurst(uiJmpP(),1,{0,-1}); }
 void uiJumpViz(float charge,bool released){ if(released){uiPopJ();return;} if(charge>0||uiJmpC==0){uiJmpC=std::max(uiJmpC,saturate(charge));uiJmpOn=charge>0||uiJmpOn;} }
-static UiSp uiRotS,uiSlide,uiGasS,uiBrkS,uiHbS,uiBellS,uiRadS,uiLevS,uiBdS,uiBdF,uiHnd,uiSgn[6],uiObj[7]; static int uiVcP=0,uiCrN=0,uiGo=-1; static float uiRotT=0,uiLev=0,uiRadA=0,uiBdY=0,uiCrA=0,uiCrank=0,uiMapR=40; static double uiT[10],uiCrT[10],uiRowT=-9,uiUseT=-9,uiTapT=-9,uiPopT=0,uiTapGas=-9,uiGoT=0; static bool uiStill[10],uiTokOn=false,uiMapOn=false,uiHbP,uiGasP,uiBrkP,uiCr=false; static v2 uiTok,uiFinger,uiCrP,uiMapQ;
+static UiSp uiRotS,uiSlide,uiGasS,uiBrkS,uiHbS,uiBellS,uiRadS,uiLevS,uiBdS,uiBdF; static int uiVcP=0; static float uiRotT=0,uiLev=0,uiRadA=0,uiCrank=0,uiMapR=40; static double uiT[10],uiCrT[10],uiUseT=-9,uiTapT=-9,uiPopT=0,uiTapGas=-9; static bool uiStill[10],uiTokOn=false,uiMapOn=false,uiHbP,uiGasP,uiBrkP; static v2 uiTok,uiMapQ;
 struct UiFx{v2 p;double t;int k;v2 d;}; static UiFx uiFxs[8]; static int uiFxN=0; static void uiBurst(v2 p,int k,v2 d){uiFxs[uiFxN++&7]={p,plNow(),k,d};}
 static int uiVc(){ if(!uiCar()||gPl.veh<0)return 0; int k=vehKind(gPl.veh); return k<=VK_CARGO?2:k<=VK_MOTORBIKE?3:k==VK_TRAM?4:k==VK_BOAT?5:1; }
-static v2 uiHubC(int vc){float s=uiS();return vc==1||vc==5?v2{gInsetL+128*s,gH-10*s}:v2{gInsetL+126*s,gH-46*s};} static v2 uiHandC(){float s=uiS();return{uiR()-30*s,gH*.40f};} static v2 uiHbC(){float s=uiS();return{uiR()-42*s,gH-186*s};} static v2 uiRadC2(){float s=uiS();return{gInsetL+36*s,gH-150*s};}
+static v2 uiHubC(int vc){float s=uiS();return vc==1||vc==5?v2{gInsetL+128*s,gH-10*s}:v2{gInsetL+126*s,gH-46*s};} static v2 uiHbC(){float s=uiS();return{uiR()-42*s,gH-186*s};} static v2 uiRadC2(){float s=uiS();return{gInsetL+36*s,gH-150*s};}
 static bool uiProj(v3 p,v2&o){ v3 f=norm(gCam.at-gCam.eye),r=norm(cross(f,v3{0,1,0})),u=cross(r,f),e=p-gCam.eye; float z=dot(e,f),k=gH*.5f/tanf(gCam.fov*.5f),X=dot(e,r)*k,Y=-dot(e,u)*k; bool in=z>.3f; if(in){X/=z;Y/=z;}else{float l=std::max(1.f,len(v2{X,Y}));X*=gW/l;Y*=gH/l;} o={gW*.5f+X,gH*.5f+Y}; return in; }
 static v2 uiTokPos(bool&on){ float s=uiS(); on=gPrompt[0]&&!uiVc()&&!trRiding()&&!gCamMode; v2 q{gW*.5f,gH*.66f}; if(!on)return q; if(gState!=GS_SHOP)uiProj(gPromptPos,q); return{clampf(q.x,gInsetL+44*s,uiR()-44*s),clampf(q.y,56*s,gH-96*s)}; }
+static void uiShadow(float x,float y,float w,float h,float r,float sp,float a){ v2 in[25],ou[25]; int n=0; const v2 c[4]={{x+w-r,y+r},{x+w-r,y+h-r},{x+r,y+h-r},{x+r,y+r}}; for(int k=0;k<4;k++)for(int j=0;j<6;j++){float t=(k-1+j/5.f)*PI*.5f;v2 d{cosf(t),sinf(t)};in[n]=c[k]+d*(r-1);ou[n++]=c[k]+d*(r+sp);} in[24]=in[0];ou[24]=ou[0]; uint32_t A=rgba8(8,8,14,(int)(a*255)),Z=rgba8(8,8,14,0),M=rgba8(8,8,14,(int)(a*80));
+  for(int i=0;i<24;i++){ v2 p=in[i],q=in[i+1],p1=lerp(in[i],ou[i],.45f),q1=lerp(in[i+1],ou[i+1],.45f),p2=ou[i],q2=ou[i+1]; uiQuad4({p.x,p.y,0,0,A},{q.x,q.y,0,0,A},{q1.x,q1.y,0,0,M},{p1.x,p1.y,0,0,M}); uiQuad4({p1.x,p1.y,0,0,M},{q1.x,q1.y,0,0,M},{q2.x,q2.y,0,0,Z},{p2.x,p2.y,0,0,Z}); } }
+extern const uint32_t uiDark=rgb(16,17,23);
+static void uiShText(float x,float y,float px,uint32_t c,const char*t,int al=0,bool b=false){ float a=(c>>24)/255.f,o=px*.045f; auto f=[&](float X,float Y,uint32_t k){if(b)uiBold(X,Y,px,k,t,al);else uiText(X,Y,px,k,t,al);}; float w0=uiWt; if(!b)uiWt=w0+1.15f; f(x,y+o*.6f,rgba8(8,8,14,(int)(b?120*a:120*a))); uiWt=w0; f(x,y,c); }
+static void uiBack(float a){ uiGrad(0,0,gW,gH,uiA(rgb(13,15,22),a),uiA(rgb(40,33,38),a)); }
+static void uiMoon(float x,float y,float r,float p,uint32_t c){ float sg=1; if(p>.5f){p=1-p;sg=-1;} float k=cosf(2*PI*p); v2 a{},b{}; for(int i=0;i<=16;i++){float t=(i/16.f-.5f)*PI,cs=cosf(t),sn=sinf(t);v2 A{x+sg*cs*r,y+sn*r},B{x+sg*k*cs*r,y+sn*r};if(i){uiTri(a,A,B,c);uiTri(a,B,b,c);}a=A;b=B;} }
+static void uiGlow(float x,float y,float r,uint32_t c,float a){ uint32_t A=uiA(c,a),Z=uiA(c,0); for(int i=0;i<24;i++){float t=i*PI/12,u=t+PI/12;UiV*q=uiRes(3);q[0]={x,y,0,0,A};q[1]={x+cosf(t)*r,y+sinf(t)*r,0,0,Z};q[2]={x+cosf(u)*r,y+sinf(u)*r,0,0,Z};} }
+static int uiWxNow(){ const World&w=gWorld; return w.snow>.08f?WX_SNOW:w.rain>.75f&&w.cloud>.8f&&w.wind>9?WX_STORM:w.rain>.3f?WX_RAIN:w.rain>.05f?WX_DRIZZLE:w.fog>.4f?WX_FOG:w.cloud>.75f?WX_OVERCAST:w.cloud>.25f?WX_CLOUDY:WX_CLEAR; }
+static void uiWxIcon(int k,float x,float y,float r,uint32_t c,bool night){ float T=(float)fmod(plNow(),600),w=r*.13f; auto cloud=[&](float x,float y,float r,uint32_t c){uiDisc(x-r*.45f,y+r*.08f,r*.32f,c);uiDisc(x+r*.02f,y-r*.16f,r*.46f,c);uiDisc(x+r*.5f,y+r*.06f,r*.34f,c);uiPanel(x-r*.6f,y+r*.02f,r*1.3f,r*.38f,r*.19f,c);};
+  auto sun=[&](float x,float y,float r){ if(night){uiMoon(x,y,r*.7f,.18f,c);return;} uiDisc(x,y,r*.42f,uiYel); for(int i=0;i<8;i++){float a=T*.25f+i*PI/4;uiLine(x+cosf(a)*r*.66f,y+sinf(a)*r*.66f,x+cosf(a)*r*.9f,y+sinf(a)*r*.9f,w,uiYel);} };
+  uint32_t g=shade(c,.72f),bl=rgb(140,190,235); switch(k){ case WX_CLEAR:sun(x,y,r);break; case WX_CLOUDY:sun(x+r*.35f,y-r*.3f,r*.75f);cloud(x-r*.1f+sinf(T*.8f)*r*.06f,y+r*.2f,r*.9f,c);break; case WX_OVERCAST:cloud(x+r*.25f-sinf(T*.6f)*r*.06f,y-r*.22f,r*.8f,g);cloud(x-r*.1f,y+r*.2f,r*.95f,c);break;
+    case WX_DRIZZLE:case WX_RAIN:case WX_STORM:{ cloud(x,y-r*.25f,r,k==WX_DRIZZLE?c:g); int n=k==WX_DRIZZLE?2:4; for(int i=0;i<n;i++){float f=T*(k==WX_DRIZZLE?.9f:1.8f)+i*.37f;f-=floorf(f);if(k==WX_STORM&&(i==1||i==2))continue;float X=x+(i-(n-1)*.5f)*r*.34f-f*r*.12f,Y=y+r*(.25f+f*.5f);uiLine(X,Y,X-r*.05f,Y+r*(k==WX_DRIZZLE?.08f:.2f),w*.9f,uiA(bl,1-f*f));}
+      if(k==WX_STORM){v2 p[4]={{x+r*.12f,y+r*.1f},{x-r*.14f,y+r*.5f},{x+r*.1f,y+r*.5f},{x-r*.1f,y+r*.95f}};uiStroke(p,4,w*1.2f,uiA(uiYel,.65f+.35f*sinf(T*7)));} break; }
+    case WX_FOG:for(int i=0;i<4;i++){float o=sinf(T*.7f+i*1.7f)*r*.14f,l=r*(i&1?.6f:.8f);uiLine(x-l+o,y+(i-1.5f)*r*.4f,x+l+o,y+(i-1.5f)*r*.4f,w,uiA(c,.55f+.12f*i));}break;
+    default:cloud(x,y-r*.25f,r,c);for(int i=0;i<5;i++){float f=T*.4f+i*.41f;f-=floorf(f);uiDisc(x+(i-2)*r*.3f+sinf(T*1.5f+i)*r*.08f,y+r*(.25f+f*.65f),r*.085f,uiA(uiCream,1-f*f));} } }
+static uint32_t uiMix(uint32_t a,uint32_t b,float t){ return rgba8((int)lerp(a&255,b&255,t),(int)lerp((a>>8)&255,(b>>8)&255,t),(int)lerp((a>>16)&255,(b>>16)&255,t),(int)lerp(a>>24,b>>24,t)); }
+static uint32_t uiSkyC(float e){ const float k[7]={-30,-12,-5,0,6,20,65}; const uint32_t c[7]={rgb(30,36,70),rgb(48,58,112),rgb(120,92,150),rgb(236,128,88),rgb(250,190,120),rgb(150,196,232),rgb(104,170,232)}; if(e<=k[0])return c[0]; for(int i=0;i<6;i++)if(e<k[i+1])return uiMix(c[i],c[i+1],(e-k[i])/(k[i+1]-k[i])); return c[6]; }
+static void uiX(v2 p){ float s=uiS(),d=6*s; uiDisc(p.x,p.y,18*s,uiA(uiDark,.45f)); uiLine(p.x-d,p.y-d,p.x+d,p.y+d,1.8f*s,uiCream); uiLine(p.x-d,p.y+d,p.x+d,p.y-d,1.8f*s,uiCream); }
+static void uiFade(int from,float a){ for(int i=from;i<uiN;i++)uiBuf[i].rgba=uiA(uiBuf[i].rgba,a); }
+static void uiXf(int from,v2 c,float a,float k,v2 o={0,0}){ float C=cosf(a)*k,S=sinf(a)*k; for(int i=from;i<uiN;i++){float x=uiBuf[i].x-c.x,y=uiBuf[i].y-c.y;uiBuf[i].x=c.x+o.x+x*C-y*S;uiBuf[i].y=c.y+o.y+x*S+y*C;} }
+static void uiOrb(float x,float y,float r,uint32_t l,uint32_t d){ uiDisc(x,y,r,d); r*=.965f; v2 h{x-r*.3f,y-r*.36f}; for(int i=0;i<28;i++){float a=i*PI/14,b=a+PI/14;UiV*q=uiRes(3);q[0]={h.x,h.y,0,0,l};q[1]={x+cosf(a)*r,y+sinf(a)*r,0,0,d};q[2]={x+cosf(b)*r,y+sinf(b)*r,0,0,d};} }
+static void uiQ(v2 a,v2 b,v2 c,v2 d,uint32_t t,uint32_t u){ uiQuad4({a.x,a.y,0,0,t},{b.x,b.y,0,0,t},{c.x,c.y,0,0,u},{d.x,d.y,0,0,u}); }
+const uint32_t uiLe=rgb(58,42,34),uiLd=rgb(22,17,16),uiMe=rgb(206,208,212),uiMd=rgb(84,88,96),uiBr=rgb(236,196,110),uiBd=rgb(120,82,34),uiWo=rgb(168,112,62),uiWd2=rgb(84,50,28);
 
-void uiInput(){ float s=uiS(); double now=plNow(); uiDt=clampf((float)(now-uiT0),.001f,.1f); uiT0=now; gIn=Input{}; auto live=[](int g){return g==GS_PLAY||g==GS_SHOP;};
-  if(gBackPressed){ gBackPressed=false; if(gCamMode)meCamera(false); else if(live(gState))gState=GS_PAUSE; else if(gState==GS_PAUSE&&uiSet){uiSet=false;if(uiSetQ){uiSetQ=false;gState=uiResume;}} else if(gState==GS_PAUSE||gState==GS_WORLD||gState==GS_ALBUM)gState=uiResume; else if(gState==GS_CREDITS)gState=GS_PAUSE; else if(gState==GS_MENU)gState=uiStarted?GS_PAUSE:GS_PLAY; }
-  if(live(gState))uiResume=gState; if(gState==GS_LOAD||gState==GS_MENU)uiResume=GS_PLAY;
-  if(gState!=uiPrevState){ if(uiPrevState==GS_WORLD)uiChgT=now; if(!(live(gState)&&live(uiPrevState))){ uiStick=-1; for(int i=0;i<10;i++)if(uiRole[i])uiRole[i]=UR_DEAD; } uiHot=-1; uiPrevState=gState; uiLookQ={0,0}; uiTouchT=now; if(gState==GS_PLAY)uiStarted=true; }
-  if(!live(gState)){ uiLayout(); uiHot=-1; uiGas=uiBrk=0; int click=-1; UiDial D=uiDg(); if(gState==GS_WORLD){ if(uiWlive&&gWorld.live)uiWorldSync(); if(uiWdirty)uiWorldSend(false); }
-    for(int i=0;i<10;i++){Touch&t=gTouch[i]; if(t.began){ uiRole[i]=UR_MENU; if(gState==GS_WORLD){ bool hit=false; for(int k=0;k<uiBn;k++)hit|=uiIn(uiB[k],t.x0,t.y0); if(!hit&&t.y0>100*s)uiRole[i]=t.y0<D.ym-26*s?UR_HOUR:t.y0<D.ym+32*s?UR_DATE:UR_DEAD; } }
-      if(uiRole[i]==UR_HOUR&&t.down){ float h=clampf((t.x-D.x0)/(D.x1-D.x0),0,1)*24; if(fabsf(h-uiWh)>.004f){uiWh=h;uiWorldSend(false);} }
-      if(uiRole[i]==UR_DATE&&t.down){ int d=(int)(clampf((t.x-D.x0)/(D.x1-D.x0),0,.9999f)*365); if(d!=uiWd){uiWd=d;uiWorldSend(false);} }
-      if(uiRole[i]==UR_MENU)for(int k=0;k<uiBn;k++)if(uiIn(uiB[k],t.x0,t.y0)&&uiIn(uiB[k],t.x,t.y)){ if(t.ended)click=uiB[k].id; else if(t.down)uiHot=uiB[k].id; } if(t.ended&&uiRole[i]==UR_MENU&&gState==GS_MENU&&click<0)click=5; if(!t.down||t.ended)uiRole[i]=0; }
-    if((gState==GS_MENU||gState==GS_PAUSE)&&uiGo>=0){ if(now-uiGoT>.38){int g=uiGo;uiGo=-1;uiSet=uiSetQ=false;gameStart(g);} return; }
-    if(click>=0){uiClick(click); if(uiGo2>=0){uiGo=uiGo2;uiGo2=-1;uiGoT=now;uiSgn[uiGo].v=9;}} return; }
+extern int mnArea;
+#ifdef SPATI_MACAPP
+extern bool macHit[256];
+#endif
+enum MenuSection{MS_PLAY,MS_YOU,MS_WORLD,MS_SETTINGS,MS_MEMORIES,MS_COUNT};
+enum MenuKind{MK_RAIL,MK_PRIMARY,MK_PLACE,MK_SWITCH,MK_CHIP,MK_SLIDER,MK_WEATHER,MK_SWATCH,MK_BUTTON,MK_LABEL,MK_CLOCK,MK_STAT,MK_LINE};
+enum MenuAct{MA_NONE,MA_SECTION,MA_CONTINUE,MA_PLACE,MA_HOUR,MA_DATE,MA_WEATHER,MA_LIVE,MA_SOUND,MA_FUN,MA_GRAPHICS,MA_RATE,MA_CAMERA,MA_PAGE,MA_LOOKTAB,MA_LOOK,MA_RANDOM,MA_DONE,MA_ALBUM,MA_PHOTO};
+enum UiKey{UK_LEFT,UK_RIGHT,UK_UP,UK_DOWN,UK_OK};
+struct MenuItem{ float x,y,w,h; MenuKind kind; MenuAct act; int arg,value; bool on,scrolls; const char*title,*note; };
+struct MenuFrame{ float s,railX,railW,x,y,w,h,innerX,innerW,top,bottom; bool compact; };
+struct Menu{
+  int section=MS_PLAY,page=0,lookTab=0,base=GS_MENU;
+  int focus=-1,pressed=-1,grab=-1,finger=-1;
+  bool keys=false,dragging=false;
+  float open=0,age=1,scroll=0,scrollMax=0,glide=0,pinch=0,orbit=0,zoom=0,zoomTo=0,dt=.016f;
+  float knob[128]{};
+  float hour=12; int day=0,weather=WX_LIVE; double sent=0; bool unsent=false;
+  uint32_t seed=1;
+  char text[6][64]{};
+  MenuItem item[128]; int n=0;
+};
+static Menu gMenu;
+static UiSp uiPress;
+
+const uint32_t mnuText=rgb(247,245,239),mnuDim=rgb(196,197,202),mnuGlass=rgba8(17,19,25,214),mnuFill=rgba8(255,255,255,24),mnuAccent=rgb(255,206,72),mnuOnAccent=rgb(28,23,12);
+static const char*const mnuSections[MS_COUNT]={"Play","You","World","Settings","Memories"};
+static const char*const mnuPlaces[PL_COUNT]={"Museum Island","Alexanderplatz","Kottbusser Tor","Schönhauser Allee","Fischerinsel","Auto explore","Tempelhofer Feld","Siegessäule","Brandenburger Tor"};
+static const int mnuPlaceOrder[PL_COUNT]={PL_TEMPELHOF,PL_SIEGESSAEULE,PL_BRANDENBURG,PL_ISLAND,PL_ALEX,PL_KOTTI,PL_SCHOENHAUSER,PL_INSEL,PL_TOUR};
+static const char*const mnuWeather[WX_COUNT]={"Live","Clear","Cloudy","Overcast","Drizzle","Rain","Storm","Fog","Snow"};
+static const char*const mnuMonths[12]={"January","February","March","April","May","June","July","August","September","October","November","December"};
+
+static bool menuShown(int state){ return state==GS_MENU||state==GS_PAUSE||state==GS_LOOK||state==GS_WORLD; }
+static int menuState(){ return gMenu.section==MS_YOU?GS_LOOK:gMenu.section==MS_WORLD?GS_WORLD:gMenu.base; }
+static bool menuActs(const MenuItem&i){ return i.act!=MA_NONE; }
+
+static MenuFrame menuFrame(){
+  MenuFrame f; float s=f.s=uiS(),left=gInsetL+16*s,right=uiR()-16*s,top=16*s,height=gH-32*s;
+  f.compact=right-left<640*s; f.railX=left; f.railW=(f.compact?84:164)*s; f.x=left+f.railW+12*s; f.w=right-f.x; f.y=top; f.h=height;
+  if(gMenu.section==MS_YOU){
+    if(f.compact){ f.y=top+height*.46f; f.h=height*.54f; } else { float w=std::min(400*s,f.w*.62f); f.x=right-w; f.w=w; }
+  } else if(f.w>880*s)f.w=880*s;
+  f.innerX=f.x+20*s; f.innerW=f.w-40*s; f.top=f.y+(gMenu.section==MS_YOU?70:62)*s; f.bottom=f.y+f.h-14*s-(gMenu.section==MS_YOU?60*s:0);
+  return f;
+}
+
+static MenuItem&menuAdd(MenuKind kind,MenuAct act,int arg,float x,float y,float w,float h,const char*title,const char*note=nullptr,bool on=false,int value=0){
+  Menu&m=gMenu; MenuItem&i=m.item[std::min(m.n,127)]; if(m.n<127)m.n++; i={x,y,w,h,kind,act,arg,value,on,false,title,note}; return i;
+}
+
+struct MenuFlow{
+  const MenuFrame&f; float x,y; 
+  MenuFlow(const MenuFrame&frame):f(frame),x(frame.innerX),y(frame.top-gMenu.scroll){}
+  void row(float h){ x=f.innerX; y+=h; }
+  void put(MenuKind kind,MenuAct act,int arg,float w,float h,const char*title,const char*note=nullptr,bool on=false,int value=0){
+    if(x>f.innerX&&x+w>f.innerX+f.innerW+1)row(h+8*f.s);
+    menuAdd(kind,act,arg,x,y,w,h,title,note,on,value).scrolls=true; x+=w+8*f.s; }
+  float cell(int columns)const{ return (f.innerW-(columns-1)*8*f.s)/columns; }
+};
+
+static void menuPlay(MenuFlow&flow){
+  const MenuFrame&f=flow.f; float s=f.s; int here=std::clamp(mnArea,0,PL_COUNT-1);
+  flow.put(MK_PRIMARY,MA_CONTINUE,0,f.innerW,58*s,gMenu.base==GS_MENU?"Start":"Continue",mnuPlaces[here]); flow.row(68*s);
+  int columns=f.innerW>480*s?3:2,rows=(PL_COUNT+columns-1)/columns; float h=clampf((f.bottom-f.top-68*s-(rows-1)*8*s)/rows,58*s,124*s);
+  for(int area:mnuPlaceOrder)flow.put(MK_PLACE,MA_PLACE,area,flow.cell(columns),h,mnuPlaces[area],nullptr,area==mnArea);
+  flow.row(h);
+}
+
+static void menuYou(MenuFlow&flow){
+  static const char*const tabs[5]={"Body","Hair","Outfit","Shoes","Extras"};
+  static const int slots[5][6]={{LS_BODY,LS_SKIN,LS_FACE,-1,-1,-1},{LS_HAIR,LS_HAIRCOL,-1,-1,-1,-1},{LS_TOP,LS_TOPCOL,LS_LEGS,LS_LEGSCOL,-1,-1},{LS_SHOES,LS_SHOESCOL,-1,-1,-1,-1},{LS_HAT,LS_HATCOL,LS_EYEWEAR,LS_BAG,LS_BAGCOL,-1}};
+  const MenuFrame&f=flow.f; float s=f.s,x=f.innerX,step=(f.innerW+6*s)/5;
+  for(int k=0;k<5;k++)menuAdd(MK_CHIP,MA_LOOKTAB,k,x+k*step,f.y+12*s,step-6*s,44*s,tabs[k],nullptr,gMenu.lookTab==k);
+  float half=(f.innerW-8*s)*.5f,foot=f.y+f.h-64*s;
+  menuAdd(MK_BUTTON,MA_RANDOM,0,x,foot,half,50*s,"Surprise me"); menuAdd(MK_BUTTON,MA_DONE,0,x+half+8*s,foot,half,50*s,"Done",nullptr,true);
+  for(int slot:slots[gMenu.lookTab]){
+    if(slot<0)break; const LookSlot&info=lookSlot(slot);
+    flow.put(MK_LABEL,MA_NONE,0,f.innerW,22*s,info.name); flow.row(24*s);
+    for(int v=0;v<info.count;v++){ bool on=gLook.v[slot]==v;
+      if(info.colour)flow.put(MK_SWATCH,MA_LOOK,slot,flow.cell(info.count<9?8:6),44*s,"",nullptr,on,v);
+      else { const char*name=lookOption(slot,v); flow.put(MK_CHIP,MA_LOOK,slot,std::max(56*s,uiTextW(15*s,name)+28*s),44*s,name,nullptr,on,v); } }
+    flow.row(54*s);
+  }
+}
+
+static void menuWorld(MenuFlow&flow){
+  const MenuFrame&f=flow.f; float s=f.s; Menu&m=gMenu; int month,day,minute=(int)(m.hour*60+.01f)%1440; uiDoy(m.day,month,day);
+  float rise=uiNoon(m.day)-uiHalf(m.day),set=uiNoon(m.day)+uiHalf(m.day);
+  snprintf(m.text[0],64,"%02d:%02d",minute/60,minute%60); snprintf(m.text[1],64,"%d %s",day,mnuMonths[month-1]);
+  snprintf(m.text[2],64,"Sunrise %d:%02d, sunset %d:%02d",(int)rise,(int)(rise*60)%60,(int)set,(int)(set*60)%60);
+  float side=std::min(230*s,f.innerW*.5f);
+  menuAdd(MK_CLOCK,MA_NONE,0,f.innerX,flow.y,f.innerW-side,48*s,m.text[0],m.text[1]).scrolls=true;
+  menuAdd(MK_SWITCH,MA_LIVE,0,f.innerX+f.innerW-side,flow.y,side,48*s,"Live Berlin time",nullptr,gWorld.live).scrolls=true; flow.row(62*s);
+  flow.put(MK_SLIDER,MA_HOUR,0,f.innerW,58*s,"Time of day",m.text[2]); flow.row(64*s);
+  flow.put(MK_SLIDER,MA_DATE,0,f.innerW,58*s,"Month",m.text[1]); flow.row(66*s);
+  int columns=f.innerW>540*s?8:4,now=gWorld.live?uiWxNow():m.weather; float h=74*s;
+  for(int k=WX_CLEAR;k<WX_COUNT;k++)flow.put(MK_WEATHER,MA_WEATHER,k,flow.cell(columns),h,mnuWeather[k],nullptr,k==now);
+  flow.row(h);
+}
+
+static void menuOptions(MenuFlow&flow){
+  static const struct{int fun;const char*title;} toggles[]={{1,"Vibration"},{0,"Mini map"},{2,"Moon gravity"},{3,"Big head"},{4,"Mate turbo"},{5,"Street party"},{6,"Golden hour"},{7,"Time-lapse"},{8,"Super 8 film"},{9,"Sparklers"}};
+  const MenuFrame&f=flow.f; float s=f.s; int columns=f.innerW>480*s?3:f.innerW>300*s?2:1; float w=flow.cell(columns); const uint8_t*fun=(const uint8_t*)&gFun;
+  struct Choice{const char*title;MenuAct act;const char*names[3];int count,current;};
+  const Choice choices[3]={{"Graphics quality",MA_GRAPHICS,{"Full","Light"},2,gGfxMode==2},{"Frame rate",MA_RATE,{"Smooth","Sharp"},2,!gFun.fast},{"Camera speed",MA_CAMERA,{"Slow","Normal","Fast"},3,gFun.spare==1?0:gFun.spare==2?2:1}};
+  int across=columns==3?3:1; float group=flow.cell(across);
+  for(int k=0;k<3;k++){ const Choice&c=choices[k]; float x=f.innerX+(k%across)*(group+8*s),part=(group-(c.count-1)*4*s)/c.count;
+    menuAdd(MK_LABEL,MA_NONE,0,x,flow.y,group,20*s,c.title).scrolls=true;
+    for(int v=0;v<c.count;v++)menuAdd(MK_CHIP,c.act,v,x+v*(part+4*s),flow.y+22*s,part,46*s,c.names[v],nullptr,v==c.current).scrolls=true;
+    if(k%across==across-1)flow.row(76*s); }
+  flow.put(MK_SWITCH,MA_SOUND,0,w,46*s,"Sound",nullptr,gSound);
+  for(auto&t:toggles)flow.put(MK_SWITCH,MA_FUN,t.fun,w,46*s,t.title,nullptr,fun[t.fun]);
+  flow.row(46*s);
+}
+
+static void menuLines(MenuFlow&flow,const char*const(*lines)[2],int n){
+  const MenuFrame&f=flow.f; for(int k=0;k<n;k++){ flow.put(MK_LINE,MA_NONE,0,f.innerW,34*f.s,lines[k][0],lines[k][1]); flow.row(36*f.s); }
+}
+
+static void menuSettings(MenuFlow&flow){
+  static const char*const pages[3]={"Options","Controls","Credits"};
+  static const char*const controls[][2]={{"Move","Drag on the left, or W A S D"},{"Look around","Drag on the right, or mouse"},{"Jump","Round button, or Space"},{"Get on the board","Small button, or F"},{"Ride, enter, sit","Named button, or E"},{"Flick a trick","Swipe in the air, or arrow keys"},{"Photo mode","Memories, or C"},{"Auto explore","Play, or X"},{"This menu","Pause button, Esc, Tab or P"}};
+  static const char*const credits[][2]={{"Map data","© OpenStreetMap contributors, ODbL"},{"Textures and sky","Poly Haven and ambientCG, CC0"},{"Lettering","Barlow, SIL Open Font License"},{"Sound and music","Made by the game itself"},{"Fan game","Not affiliated with any brand"}};
+  const MenuFrame&f=flow.f; float s=f.s; float tab=std::min(104*s,flow.cell(3)); bool inTitle=f.innerW>480*s;
+  for(int k=0;k<3;k++)if(inTitle)menuAdd(MK_CHIP,MA_PAGE,k,f.innerX+f.innerW-(3-k)*(tab+8*s)+8*s,f.y+11*s,tab,44*s,pages[k],nullptr,gMenu.page==k); else flow.put(MK_CHIP,MA_PAGE,k,tab,44*s,pages[k],nullptr,gMenu.page==k);
+  if(!inTitle)flow.row(54*s);
+  if(gMenu.page==0)menuOptions(flow); else if(gMenu.page==1)menuLines(flow,controls,9); else menuLines(flow,credits,5);
+}
+
+static void menuMemories(MenuFlow&flow){
+  const MenuFrame&f=flow.f; float s=f.s,w=flow.cell(2); Menu&m=gMenu;
+  snprintf(m.text[0],64,"%d of %d",gSpaetiFound,gSpaetiCount); snprintf(m.text[1],64,"%d of %d",gMemFound,gMemCount);
+  flow.put(MK_STAT,MA_NONE,(int)(1000.f*gSpaetiFound/std::max(1,gSpaetiCount)),w,108*s,"Spätis found",m.text[0]);
+  flow.put(MK_STAT,MA_NONE,(int)(1000.f*gMemFound/std::max(1,gMemCount)),w,108*s,"Moments found",m.text[1]); flow.row(120*s);
+  flow.put(MK_BUTTON,MA_ALBUM,0,w,58*s,"Open album",nullptr,true); flow.put(MK_BUTTON,MA_PHOTO,0,w,58*s,"Photo mode"); flow.row(58*s);
+}
+
+static MenuFrame menuBuild(){
+  Menu&m=gMenu; MenuFrame f=menuFrame(); float s=f.s,h=std::min(58*s,(f.compact?gH-32*s:gH-92*s)/MS_COUNT-4*s); m.n=0;
+  for(int k=0;k<MS_COUNT;k++)menuAdd(MK_RAIL,MA_SECTION,k,f.railX+8*s,16*s+(f.compact?8:60)*s+k*(h+4*s),f.railW-16*s,h,mnuSections[k],nullptr,m.section==k);
+  MenuFlow flow(f);
+  switch(m.section){ case MS_PLAY:menuPlay(flow);break; case MS_YOU:menuYou(flow);break; case MS_WORLD:menuWorld(flow);break; case MS_SETTINGS:menuSettings(flow);break; default:menuMemories(flow); }
+  const float over=flow.y+m.scroll-f.bottom; m.scrollMax=over>10*s?over:0; return f;
+}
+
+static float menuAlpha(const MenuFrame&f,const MenuItem&i){
+  if(!i.scrolls)return 1; float soft=std::min(i.h*.4f,16*f.s); return saturate(1-(f.top-i.y)/soft)*saturate(1-(i.y+i.h-f.bottom-6*f.s)/soft);
+}
+
+static void menuGo(int section){ Menu&m=gMenu; if(section==m.section&&menuState()==gState)return; if(m.section==MS_YOU)lookSave(); m.section=section; m.scroll=m.glide=0; m.age=0; m.pressed=m.grab=-1; m.orbit=m.zoom=m.zoomTo=0; memset(m.knob,0,sizeof m.knob); gState=menuState(); }
+static void menuReset(){ Menu&m=gMenu; m.base=gState==GS_MENU?GS_MENU:GS_PAUSE; m.section=MS_PLAY; m.focus=m.pressed=m.grab=m.finger=-1; m.keys=false; m.scroll=m.glide=m.age=m.open=0; memset(m.knob,0,sizeof m.knob); }
+static void menuLeave(){ if(gMenu.section==MS_YOU)lookSave(); gMenu.section=MS_PLAY; if(gMenu.base==GS_MENU)gameStart(std::max(0,mnArea)); else gState=uiResume; }
+
+static void menuSend(bool now){ Menu&m=gMenu; double t=plNow(); m.unsent=true; if(!now&&t-m.sent<.05)return; int month,day; uiDoy(m.day,month,day); wdSet(std::min(m.hour,23.99f),month,day,m.weather); m.sent=t; m.unsent=false; }
+static void menuSlide(const MenuItem&i,float t){ Menu&m=gMenu; t=saturate(t); if(i.act==MA_HOUR)m.hour=t*23.98f; else m.day=std::min(364,(int)(t*365)); menuSend(false); }
+static float menuSlider(const MenuItem&i){ return i.act==MA_HOUR?gMenu.hour/24:(gMenu.day+.5f)/365; }
+
+static void menuDo(const MenuItem&i){
+  Menu&m=gMenu; plHaptic(HP_SOFT); auPlay(SN_COIN,.12f);
+  switch(i.act){
+    case MA_SECTION: menuGo(i.arg); break;
+    case MA_CONTINUE: auPlay(SN_BELL,.35f); menuLeave(); break;
+    case MA_PLACE: auPlay(SN_BELL,.35f); gState=m.base; gameStart(i.arg); break;
+    case MA_WEATHER: m.weather=i.arg; menuSend(true); break;
+    case MA_LIVE: if(gWorld.live){ m.weather=uiWxNow(); menuSend(true); } else { wdSetLive(); m.unsent=false; } break;
+    case MA_SOUND: gSound=!gSound; break;
+    case MA_FUN: funSet(i.arg); break;
+    case MA_GRAPHICS: gGfxMode=i.arg?2:0; break;
+    case MA_RATE: gFun.fast=!i.arg; funSave(); break;
+    case MA_CAMERA: gFun.spare=i.arg==0?1:i.arg==2?2:0; funSave(); break;
+    case MA_PAGE: m.page=i.arg; m.scroll=m.glide=0; m.age=.12f; break;
+    case MA_LOOKTAB: m.lookTab=i.arg; m.zoomTo=i.arg==1?.75f:0; m.scroll=m.glide=0; m.age=.12f; break;
+    case MA_LOOK: gLook.v[i.arg]=(uint8_t)i.value; lookSave(); break;
+    case MA_RANDOM: m.seed=hash2((int)m.seed,(int)(plNow()*1000)); gLook=lookRandom(m.seed); lookSave(); break;
+    case MA_DONE: menuGo(MS_PLAY); break;
+    case MA_ALBUM: gState=GS_ALBUM; break;
+    case MA_PHOTO: gState=GS_PLAY; meCamera(true); break;
+    default: break;
+  }
+}
+
+static int menuNeighbour(int from,v2 dir){
+  const Menu&m=gMenu; int best=-1; float bestCost=1e9f; const MenuItem&a=m.item[from]; v2 c{a.x+a.w*.5f,a.y+a.h*.5f};
+  for(int k=0;k<m.n;k++){ const MenuItem&b=m.item[k]; if(k==from||!menuActs(b))continue;
+    v2 q{clampf(c.x,b.x+b.w*.2f,b.x+b.w*.8f),b.y+b.h*.5f}; if(dir.x!=0)q.x=b.x+b.w*.5f; v2 d=q-c; float along=dot(d,dir),across=fabsf(cross(d,dir)); if(along<4)continue;
+    float cost=along+across*3; if(cost<bestCost){bestCost=cost;best=k;} }
+  return best<0?from:best;
+}
+
+void uiKey(int key){
+  Menu&m=gMenu; if(!menuShown(gState)||m.n==0)return; bool first=!m.keys; m.keys=true;
+  if(m.focus<0||m.focus>=m.n||!menuActs(m.item[m.focus])){
+    m.focus=m.section; first=key!=UK_OK;
+    if(key==UK_OK&&m.section==MS_PLAY)for(int k=MS_COUNT;k<m.n;k++)if(menuActs(m.item[k])){ m.focus=k; break; }
+  }
+  if(key==UK_OK){ MenuItem i=m.item[m.focus]; menuDo(i); return; }
+  if(first)return;
+  const MenuItem&i=m.item[m.focus];
+  if(i.kind==MK_SLIDER&&key<=UK_RIGHT){ menuSlide(i,menuSlider(i)+(key==UK_RIGHT?1.f:-1.f)*(i.act==MA_HOUR?1/48.f:1/24.f)); plHaptic(HP_TICK); return; }
+  const v2 dir[4]={{-1,0},{1,0},{0,-1},{0,1}}; m.focus=menuNeighbour(m.focus,dir[key]); plHaptic(HP_TICK);
+  const MenuItem&to=m.item[m.focus]; MenuFrame f=menuFrame(); if(to.scrolls)m.scroll=clampf(m.scroll+std::max(0.f,to.y+to.h-f.bottom)-std::max(0.f,f.top-to.y),0,m.scrollMax);
+}
+
+static void menuTouch(const MenuFrame&f,int id,Touch&t){
+  Menu&m=gMenu; float s=f.s; v2 at{t.x,t.y},from{t.x0,t.y0};
+  if(t.began&&m.finger<0){
+    m.finger=id; m.glide=0; m.keys=false; m.dragging=false; m.pressed=m.grab=-1; uiLast[id]=from;
+    for(int k=0;k<m.n;k++){ const MenuItem&i=m.item[k]; if(menuActs(i)&&menuAlpha(f,i)>.4f&&uiIn({i.x,i.y,i.w,i.h},from.x,from.y)){ m.pressed=m.focus=k; if(i.kind==MK_SLIDER)m.grab=k; } }
+  }
+  if(m.finger!=id)return;
+  v2 step=at-uiLast[id]; uiLast[id]=at; bool inPanel=uiIn({f.x,f.y,f.w,f.h},from.x,from.y);
+  if(m.grab>=0){ const MenuItem&i=m.item[m.grab]; menuSlide(i,(at.x-i.x-14*s)/(i.w-28*s)); }
+  else { if(len(at-from)>10*s)m.dragging=true;
+    if(m.dragging&&inPanel){ m.scroll=clampf(m.scroll-step.y,0,m.scrollMax); m.pressed=-1; m.glide=lerp(m.glide,-step.y/std::max(m.dt,.004f)*.12f,.5f); }
+    if(m.dragging&&!inPanel&&m.section==MS_YOU)m.orbit+=step.x/(140*s); }
+  if(t.ended||!t.down){ int hit=m.pressed; m.finger=-1; m.grab=-1; m.pressed=-1; if(m.unsent)menuSend(true); if(hit>=0&&m.item[hit].kind!=MK_SLIDER){ uiPress.v=-3; MenuItem i=m.item[hit]; if(uiIn({i.x-12*s,i.y-12*s,i.w+24*s,i.h+24*s},at.x,at.y))menuDo(i); } }
+}
+
+static void menuWheel(const MenuFrame&f){
+  Menu&m=gMenu;
+  if(gWheel.dy!=0){
+    if(m.section==MS_YOU&&gWheel.at.x<f.x)m.zoomTo=saturate(m.zoomTo+gWheel.dy/(400*f.s)); else m.glide-=gWheel.dy;
+    m.keys=false;
+  }
+  if(m.finger>=0||m.glide==0)return;
+  const float part=fabsf(m.glide)<.5f?m.glide:m.glide*(1-expf(-m.dt*18));
+  const float to=m.scroll+part; m.scroll=clampf(to,0,m.scrollMax); m.glide=m.scroll==to?m.glide-part:0;
+}
+
+static void menuPinch(){
+  Menu&m=gMenu; v2 p[2]; int n=0; for(auto&t:gTouch)if(t.down&&n<2)p[n++]={t.x,t.y};
+  float d=n==2?len(p[0]-p[1]):0; if(d>0&&m.pinch>0)m.zoomTo=saturate(m.zoomTo+(d-m.pinch)/(160*uiS())); m.pinch=d;
+}
+
+static void menuInput(){
+  Menu&m=gMenu; m.dt=uiDt; m.open=gShotMode?1:std::min(1.f,m.open+uiDt/.22f); m.age=gShotMode?1:std::min(1.f,m.age+uiDt/.2f);
+  if(gState==GS_MENU)m.base=GS_MENU;
+  if(gState!=menuState())gState=menuState();
+  if(m.grab<0&&!m.unsent&&(gWorld.live||wdGlide>=1)){ m.hour=gWorld.hour; m.day=uiDoyOf(gWorld.month,gWorld.day); m.weather=gWorld.wx; }
+  if(m.unsent)menuSend(false);
+  menuWheel(menuFrame());
+  MenuFrame f=menuBuild(); m.scroll=clampf(m.scroll,0,m.scrollMax); if(m.section==MS_YOU)menuPinch();
+#ifdef SPATI_MACAPP
+  const int code[6]={123,124,126,125,36,49}; for(int k=0;k<6;k++)if(macHit[code[k]]){ macHit[code[k]]=false; uiKey(std::min(k,(int)UK_OK)); }
+#endif
+  for(int k=0;k<10&&menuShown(gState);k++)menuTouch(f,k,gTouch[k]);
+  uiPress.to(m.pressed>=0?1:0,520,24);
+  if(gState==GS_LOOK){ m.zoom+=(m.zoomTo-m.zoom)*saturate(uiDt*7); lookCam(uiDt,m.orbit,m.zoom); }
+}
+
+static void menuIcon(int section,v2 c,float r,uint32_t k){
+  float w=r*.17f; auto line=[&](float a,float b,float d,float e){uiLine(c.x+a*r,c.y+b*r,c.x+d*r,c.y+e*r,w,k);};
+  switch(section){
+    case MS_PLAY:{ v2 p[3]={{c.x-r*.5f,c.y-r*.72f},{c.x+r*.72f,c.y},{c.x-r*.5f,c.y+r*.72f}}; uiStroke(p,3,w,k,true); break; }
+    case MS_YOU: uiRing(c.x,c.y-r*.38f,r*.38f,w,k); uiArc(c.x,c.y+r*.86f,r*.72f,PI*1.06f,PI*1.94f,w,k); break;
+    case MS_WORLD: uiRing(c.x,c.y,r*.36f,w,k); for(int i=0;i<8;i++){float a=i*PI/4;line(cosf(a)*.64f,sinf(a)*.64f,cosf(a)*.88f,sinf(a)*.88f);} break;
+    case MS_SETTINGS: for(int i=-1;i<=1;i++){float x=i==0?.35f:-.3f;line(-.8f,i*.55f,x-.2f,i*.55f);line(x+.2f,i*.55f,.8f,i*.55f);uiRing(c.x+x*r,c.y+i*.55f*r,r*.17f,w,k);} break;
+    default:{ v2 p[4]={{c.x-r*.8f,c.y-r*.62f},{c.x+r*.8f,c.y-r*.62f},{c.x+r*.8f,c.y+r*.66f},{c.x-r*.8f,c.y+r*.66f}}; uiStroke(p,4,w,k,true); v2 q[5]={{c.x-r*.72f,c.y+r*.5f},{c.x-r*.25f,c.y-r*.05f},{c.x+r*.08f,c.y+r*.3f},{c.x+r*.34f,c.y+r*.02f},{c.x+r*.72f,c.y+r*.42f}}; uiStroke(q,5,w,k); uiDisc(c.x+r*.36f,c.y-r*.26f,r*.13f,k); }
+  }
+}
+
+static void menuShade(int from,float y0,float y1,uint32_t top,uint32_t bottom){ for(int k=from;k<uiN;k++){ uint32_t a=uiBuf[k].rgba; uiBuf[k].rgba=(uiMix(top,bottom,saturate((uiBuf[k].y-y0)/(y1-y0)))&0xffffff)|(a&0xff000000); } }
+
+static void menuPlaceArt(int area,float x,float y,float w,float h){
+  static const uint32_t sky[PL_COUNT][2]={{rgb(58,92,132),rgb(214,160,122)},{rgb(46,78,128),rgb(120,160,190)},{rgb(38,66,84),rgb(196,132,84)},{rgb(70,72,112),rgb(222,140,104)},{rgb(40,84,104),rgb(108,160,158)},{rgb(56,56,72),rgb(116,104,120)},{rgb(60,112,158),rgb(236,182,120)},{rgb(42,86,96),rgb(210,170,96)},{rgb(74,74,124),rgb(238,164,110)}};
+  int from=uiN; uiPanel(x,y,w,h,14*uiS(),rgb(255,255,255)); menuShade(from,y,y+h,sky[area][0],sky[area][1]);
+  float u=std::min((h-28*uiS())/1.12f,w*.32f),b=y+h,cx=x+w-u*1.05f; uint32_t k=rgb(22,26,34);
+  auto box=[&](float a,float c,float d,float e){uiRect(cx+a*u,b-e*u,d*u,(e-c)*u,k);};
+  auto line=[&](float a,float c,float d,float e,float t){uiLine(cx+a*u,b-c*u,cx+d*u,b-e*u,t*u,k);};
+  auto dome=[&](float a,float c,float r){for(int i=0;i<16;i++){float t=PI+i*PI/16,q=t+PI/16;uiTri({cx+a*u,b-c*u},{cx+a*u+cosf(t)*r*u,b-c*u+sinf(t)*r*u*1.15f},{cx+a*u+cosf(q)*r*u,b-c*u+sinf(q)*r*u*1.15f},k);}};
+  switch(area){
+    case PL_ISLAND: box(-.62f,0,1.24f,.34f); box(-.24f,.34f,.48f,.16f+.34f); dome(0,.5f,.25f); line(0,.75f,0,1,.025f); dome(-.5f,.34f,.1f); dome(.5f,.34f,.1f); break;
+    case PL_ALEX: line(0,0,0,.62f,.05f); uiDisc(cx,b-.68f*u,.09f*u,k); line(0,.74f,0,1.12f,.02f); box(-.6f,0,.3f,.3f); box(.2f,0,.4f,.4f); break;
+    case PL_KOTTI: box(-.8f,.34f,1.6f,.06f+.34f); for(int i=-2;i<=2;i++)line(i*.32f,0,i*.32f,.36f,.035f); box(-.6f,.44f,1.0f,.66f); break;
+    case PL_SCHOENHAUSER: for(int i=0;i<4;i++)box(-.7f+i*.36f,0,.34f,.55f+.08f*((i*5)%3)); break;
+    case PL_INSEL: line(-.75f,.16f,.75f,.16f,.07f); for(int i=-1;i<=1;i++)uiArc(cx+i*.44f*u,b,.2f*u,PI,2*PI,.05f*u,k); box(.2f,.2f,.2f,.8f); box(.45f,.2f,.2f,.66f); break;
+    case PL_TOUR: uiRing(cx,b-.5f*u,.34f*u,.05f*u,k); uiTri({cx+.2f*u,b-.7f*u},{cx-.12f*u,b-.55f*u},{cx+.05f*u,b-.38f*u},k); uiTri({cx-.2f*u,b-.3f*u},{cx-.12f*u,b-.55f*u},{cx+.05f*u,b-.38f*u},k); break;
+    case PL_TEMPELHOF:{ box(-.85f,0,1.7f,.07f); line(-.28f,.06f,-.2f,.26f,.05f); v2 c{cx+.28f*u,b-.78f*u}; uiTri({c.x,c.y-.2f*u},{c.x+.15f*u,c.y},{c.x,c.y+.2f*u},mnuAccent); uiTri({c.x,c.y-.2f*u},{c.x-.13f*u,c.y},{c.x,c.y+.2f*u},rgb(222,84,62)); uiLine(c.x,c.y+.2f*u,cx-.2f*u,b-.24f*u,.012f*u,k); uiDisc(cx-.2f*u,b-.3f*u,.04f*u,k); break; }
+    case PL_SIEGESSAEULE: box(-.24f,0,.48f,.1f); box(-.17f,.1f,.34f,.24f); line(0,.2f,0,.78f,.11f); box(-.09f,.78f,.18f,.82f); line(0,.8f,0,1.02f,.035f); line(0,.95f,.13f,1.05f,.04f); line(0,.95f,-.11f,1.08f,.04f); break;
+    default: for(int i=0;i<6;i++)box(-.5f+i*.187f,0,.065f,.46f); box(-.54f,.46f,1.08f,.62f); box(-.3f,.62f,.6f,.7f); for(int i=-1;i<=1;i++)line(i*.09f,.7f,i*.09f+.03f,.84f,.045f); line(0,.8f,0,.98f,.02f); break;
+  }
+}
+
+static void menuFocusRing(const MenuItem&i,float r){
+  float s=uiS(),x=i.x-3*s,y=i.y-3*s,X=i.x+i.w+3*s,Y=i.y+i.h+3*s; r=std::min(r+3*s,(Y-y)*.5f); v2 p[28]; int n=0; const v2 c[4]={{X-r,y+r},{X-r,Y-r},{x+r,Y-r},{x+r,y+r}};
+  for(int k=0;k<4;k++)for(int j=0;j<7;j++){float a=(k-1+j/6.f)*PI*.5f;p[n++]=c[k]+v2{cosf(a),sinf(a)}*r;} uiStroke(p,n,2.6f*s,mnuText,true);
+}
+static void menuTextMid(float x,float cy,float px,uint32_t c,const char*t,int align,float room,bool bold=false){ float o=uiWt; if(bold)uiWt=1.28f; uiFit(x,cy-px*.5f,px,c,t,align,room); uiWt=o; }
+
+static void menuSliderDraw(const MenuItem&i){
+  float s=uiS(),x0=i.x+14*s,x1=i.x+i.w-14*s,y=i.y+38*s,t=menuSlider(i),x=lerp(x0,x1,t),r=5*s; bool hour=i.act==MA_HOUR;
+  menuTextMid(i.x,i.y+9*s,15*s,mnuText,i.title,0,i.w*.4f,true); menuTextMid(i.x+i.w,i.y+9*s,14*s,mnuDim,i.note,2,i.w*.58f);
+  static const uint32_t year[5]={rgb(168,196,222),rgb(132,196,104),rgb(104,176,78),rgb(222,142,62),rgb(168,196,222)};
+  for(int k=0;k<48;k++){ auto colour=[&](float q){return hour?uiSkyC(uiEl(gMenu.day,q*24)):uiMix(year[(int)(q*3.999f)],year[(int)(q*3.999f)+1],q*3.999f-floorf(q*3.999f));};
+    float a=k/48.f,b=(k+1)/48.f; uint32_t c0=colour(a),c1=colour(b); uiQuad4({lerp(x0,x1,a),y-r,0,0,c0},{lerp(x0,x1,b),y-r,0,0,c1},{lerp(x0,x1,b),y+r,0,0,c1},{lerp(x0,x1,a),y+r,0,0,c0}); }
+  uiDisc(x0,y,r,hour?uiSkyC(uiEl(gMenu.day,0)):year[0]); uiDisc(x1,y,r,hour?uiSkyC(uiEl(gMenu.day,24)):year[4]);
+  uiShadow(x-12*s,y-12*s,24*s,24*s,12*s,8*s,.4f); uiDisc(x,y,(12+2*(gMenu.grab>=0&&&gMenu.item[gMenu.grab]==&i))*s,mnuText); uiDisc(x,y,5*s,rgb(44,48,60));
+}
+
+static void menuItemDraw(const MenuItem&i,int index){
+  Menu&m=gMenu; float s=uiS(),cx=i.x+i.w*.5f,cy=i.y+i.h*.5f,r=14*s; bool hot=m.pressed==index; float&knob=m.knob[index]; knob=m.age<.05f||gShotMode?(float)i.on:knob+((float)i.on-knob)*saturate(m.dt*16);
+  uint32_t fill=hot?rgba8(255,255,255,52):mnuFill;
+  switch(i.kind){
+    case MK_RAIL:{ uint32_t c=i.on?mnuOnAccent:mnuText; if(knob>.01f)uiPanel(i.x,i.y,i.w,i.h,r,uiA(mnuAccent,knob)); else if(hot)uiPanel(i.x,i.y,i.w,i.h,r,fill);
+      if(i.w<100*s){ menuIcon(i.arg,{cx,i.y+i.h*.33f},10*s,c); menuTextMid(cx,i.y+i.h*.76f,14*s,c,i.title,1,i.w-4*s,i.on); } else { menuIcon(i.arg,{i.x+26*s,cy},11*s,c); menuTextMid(i.x+50*s,cy,17*s,c,i.title,0,i.w-56*s,i.on); } break; }
+    case MK_PRIMARY: uiShadow(i.x,i.y+4*s,i.w,i.h,r,14*s,.35f); uiPanel(i.x,i.y,i.w,i.h,r,mnuAccent); uiDisc(i.x+32*s,cy,17*s,mnuOnAccent); uiTri({i.x+27*s,cy-8*s},{i.x+41*s,cy},{i.x+27*s,cy+8*s},mnuAccent); menuTextMid(i.x+62*s,cy,22*s,mnuOnAccent,i.title,0,i.w*.4f,true); menuTextMid(i.x+i.w-20*s,cy,16*s,mnuOnAccent,i.note,2,i.w*.45f); break;
+    case MK_PLACE: menuPlaceArt(i.arg,i.x,i.y,i.w,i.h); { int from=uiN; uiPanel(i.x,i.y,i.w,i.h,r,rgba8(10,12,18,150)); for(int k=from;k<uiN;k++)uiBuf[k].rgba=uiA(uiBuf[k].rgba,1-.85f*saturate((uiBuf[k].x-i.x)/i.w)); }
+      menuTextMid(i.x+14*s,i.y+17*s,15.5f*s,mnuText,i.title,0,i.w-(i.on?40:24)*s,true); if(i.on){ uiDisc(i.x+i.w-14*s,i.y+14*s,6*s,mnuOnAccent); uiDisc(i.x+i.w-14*s,i.y+14*s,4*s,mnuAccent); } break;
+    case MK_SWITCH:{ uiPanel(i.x,i.y,i.w,i.h,r,fill); menuTextMid(i.x+14*s,cy,16*s,mnuText,i.title,0,i.w-76*s); float x=i.x+i.w-54*s; uiPanel(x,cy-12*s,42*s,24*s,12*s,uiMix(rgb(74,78,90),mnuAccent,knob)); uiDisc(x+(12+18*knob)*s,cy,9*s,uiMix(rgb(214,216,222),mnuOnAccent,knob)); break; }
+    case MK_CHIP: uiPanel(i.x,i.y,i.w,i.h,r,fill); if(knob>.01f)uiPanel(i.x,i.y,i.w,i.h,r,uiA(mnuText,knob)); menuTextMid(cx,cy,15*s,knob>.5f?rgb(24,26,34):mnuText,i.title,1,i.w-10*s,i.on); break;
+    case MK_SLIDER: menuSliderDraw(i); break;
+    case MK_WEATHER: uiPanel(i.x,i.y,i.w,i.h,r,i.on?rgba8(255,255,255,70):fill); if(i.on)uiPanel(cx-12*s,i.y+i.h-6*s,24*s,3*s,1.5f*s,mnuAccent); uiWxIcon(i.arg,cx,i.y+27*s,15*s,mnuText,false); menuTextMid(cx,i.y+56*s,14*s,mnuText,i.title,1,i.w-6*s); break;
+    case MK_SWATCH:{ if(knob>.01f)uiRing(cx,cy,18*s,2.6f*s,uiA(mnuText,knob)); uiDisc(cx,cy,(16-2.5f*knob)*s,rgba8(255,255,255,90)); uiDisc(cx,cy,(15-2.5f*knob)*s,lookColour(i.arg,i.value)); break; }
+    case MK_BUTTON: uiPanel(i.x,i.y,i.w,i.h,r,i.on?mnuAccent:hot?fill:rgba8(255,255,255,40)); menuTextMid(cx,cy,17*s,i.on?mnuOnAccent:mnuText,i.title,1,i.w-16*s,true); break;
+    case MK_LABEL: menuTextMid(i.x,cy,14*s,mnuDim,i.title,0,i.w); break;
+    case MK_CLOCK:{ float px=42*s,w=uiTextW(px,i.title)+14*s; menuTextMid(i.x,cy,px,mnuText,i.title,0,i.w); if(i.w-w>70*s)menuTextMid(i.x+w,cy+6*s,16*s,mnuDim,i.note,0,i.w-w-8*s); break; }
+    case MK_STAT: uiPanel(i.x,i.y,i.w,i.h,r,mnuFill); menuTextMid(i.x+16*s,i.y+22*s,15*s,mnuDim,i.title,0,i.w-32*s); menuTextMid(i.x+16*s,i.y+54*s,30*s,mnuText,i.note,0,i.w-32*s,true); uiPanel(i.x+16*s,i.y+i.h-22*s,i.w-32*s,6*s,3*s,rgba8(255,255,255,44)); if(i.arg>0)uiPanel(i.x+16*s,i.y+i.h-22*s,std::max(6*s,(i.w-32*s)*i.arg*.001f),6*s,3*s,mnuAccent); break;
+    case MK_LINE: menuTextMid(i.x,cy,16*s,mnuText,i.title,0,i.w*.36f,true); menuTextMid(i.x+i.w*.38f,cy,15*s,mnuDim,i.note,0,i.w*.62f); uiRect(i.x,i.y+i.h,i.w,std::max(1.f,.6f*s),rgba8(255,255,255,28)); break;
+  }
+  if(m.keys&&m.focus==index)menuFocusRing(i,i.kind==MK_SWATCH?20*s:r);
+}
+
+static void menuDraw(){
+  Menu&m=gMenu; MenuFrame f=menuBuild(); float s=f.s,ease=1-powf(1-m.open,3),slide=1-powf(1-m.age,3); bool scene=m.section==MS_YOU||m.section==MS_WORLD;
+  gRdBlur=scene?0:.92f*ease; uiRect(0,0,gW,gH,rgba8(10,12,18,(int)((scene?20:96)*ease)));
+  auto flushAs=[&](int from,float alpha,v2 shift){ uiFade(from,alpha); if(shift.x!=0||shift.y!=0)uiXf(from,{0,0},0,1,shift); };
+  int from=uiN; v2 rise{0,(1-ease)*18*s};
+  uiShadow(f.railX,16*s,f.railW,gH-32*s,22*s,22*s,.35f); uiPanel(f.railX,16*s,f.railW,gH-32*s,22*s,mnuGlass); uiShadow(f.x,f.y,f.w,f.h,22*s,22*s,.35f); uiPanel(f.x,f.y,f.w,f.h,22*s,mnuGlass);
+  if(!f.compact)menuTextMid(f.railX+20*s,46*s,20*s,mnuText,"Späti Surfin",0,f.railW-32*s,true);
+  if(m.section!=MS_YOU)menuTextMid(f.innerX,f.y+34*s,28*s,mnuText,mnuSections[m.section],0,f.innerW,true);
+  if(m.scrollMax>1){ float room=f.bottom-f.top,bar=room*room/(room+m.scrollMax); uiPanel(f.x+f.w-9*s,f.top+(room-bar)*m.scroll/m.scrollMax,4*s,bar,2*s,rgba8(255,255,255,90)); }
+  flushAs(from,ease,rise);
+  for(int k=0;k<m.n;k++){ const MenuItem&i=m.item[k]; float a=menuAlpha(f,i); if(a<.01f)continue; if(uiN>12000)uiFlush(); int at=uiN; menuItemDraw(i,k);
+    if(m.pressed==k)uiXf(at,{i.x+i.w*.5f,i.y+i.h*.5f},0,1-.035f*uiPress.x); flushAs(at,ease*a*(i.kind==MK_RAIL?1:slide),rise+v2{i.kind==MK_RAIL?0:(1-slide)*16*s,0}); }
+}
+
+static float uiCameraSpeed(){ return gFun.spare==1?.6f:gFun.spare==2?1.5f:1.f; }
+
+static bool uiLive(int state){ return state==GS_PLAY||state==GS_SHOP; }
+void uiBack(){
+  if(gCamMode)meCamera(false);
+  else if(uiLive(gState)){ uiResume=gState; gState=GS_PAUSE; auPlay(SN_COIN,.25f); }
+  else if(gState==GS_ALBUM)gState=menuState();
+  else if(gState==GS_LOOK)menuGo(MS_PLAY);
+  else if(menuShown(gState))menuLeave();
+}
+void uiInput(){ float s=uiS(); double now=plNow(); uiDt=clampf((float)(now-uiT0),.001f,.1f); uiT0=now; gIn=Input{};
+#ifdef SPATI_MACAPP
+  for(int code:{53,48,35})if(macHit[code]){ macHit[code]=false; gBackPressed=true; }
+#endif
+  if(gBackPressed){ gBackPressed=false; uiBack(); }
+  if(uiLive(gState))uiResume=gState; if(gState==GS_LOAD||gState==GS_MENU)uiResume=GS_PLAY;
+  if(gState!=uiPrevState){
+    if(!(uiLive(gState)&&uiLive(uiPrevState))){ uiStick=-1; for(int i=0;i<10;i++)if(uiRole[i])uiRole[i]=UR_DEAD; }
+    if(menuShown(gState)&&!menuShown(uiPrevState)&&uiPrevState!=GS_ALBUM)menuReset();
+    uiPrevState=gState; uiLookQ={0,0}; uiTouchT=now; }
+  if(!uiLive(gState)){
+    if(menuShown(gState))menuInput();
+    else if(gState==GS_ALBUM)for(auto&t:gTouch)if(t.ended&&len(v2{t.x,t.y}-uiPauseC())<38*s&&len(v2{t.x0,t.y0}-uiPauseC())<38*s)gState=menuState();
+    for(int i=0;i<10;i++)if(!gTouch[i].down)uiRole[i]=UR_NONE;
+    return; }
   { bool cam=gCamMode&&gState==GS_PLAY,shop=gState==GS_SHOP,ride=!shop&&(trRiding()||gPl.mode==MD_RIDE_U8); int vc=cam?0:uiVc(); bool foot=!cam&&!shop&&!vc&&!ride,sk=foot&&gPl.mode==MD_SKATE,air=sk&&gPl.p.y>mapGround(gPl.p.x,gPl.p.z,gPl.p.y)+.12f; float gas=0,brk=0,R=uiR(); bool act=false; v2 P=uiPauseC();
-  if(vc!=uiVcP){uiVcP=vc;uiSlide={0,0};uiLev=0;uiRotT=0;if(vc)plHaptic(HP_SOFT);} bool row=now-uiRowT<3; float spd=vc&&gPl.veh>=0?fabsf(vehSpeed(gPl.veh)):0; uiTok=uiTokPos(uiTokOn); bool out=(vc&&spd<2.3f)||(ride&&gPrompt[0]); int nd=0; float dn2=0; for(auto&t:gTouch)if(t.down){nd++;dn2=nd==1?t.y-t.y0:std::min(dn2,t.y-t.y0);}
+  if(vc!=uiVcP){uiVcP=vc;uiSlide={0,0};uiLev=0;uiRotT=0;if(vc)plHaptic(HP_SOFT);} uiTok=uiTokPos(uiTokOn); UiAction action=uiAction(); bool sport=spActive()!=SP_NONE; if(sport)foot=sk=false; int nd=0; float dn2=0; for(auto&t:gTouch)if(t.down){nd++;dn2=nd==1?t.y-t.y0:std::min(dn2,t.y-t.y0);} if(nd||gShotMode)uiTouchT=now;
   auto use=[&](v2 p){gIn.use=true;plHaptic(HP_POP);uiBurst(p,1,{0,0});}; if(nd==2&&dn2>70*s&&(vc||ride)&&gPrompt[0]&&now-uiUseT>1){uiUseT=now;use({gW*.5f,gH*.5f});}
-  bool steer=false; uiJmpOn=false; uiJmpC=0; { static float ft=0; bool up=vc&&vc<4&&!gFeel.ground&&vc==uiVcP; ft=up?ft+uiDt:0; uiVFly=ft>.1f; } uiAirUi=air||uiVFly; uiFinger={-9999,-9999}; uiMapOn=false; uiHbP=uiGasP=uiBrkP=false; uiCr=false;
-  for(int i=0;i<10;i++){ Touch&t=gTouch[i]; v2 q{t.x,t.y}; if(t.down)uiFinger=q;
-    if(t.began){ v2 o{t.x0,t.y0}; uiLast[i]=o; uiFired[i]=false; uiAcc[i]={0,0}; uiT[i]=now; uiStill[i]=true; uiLk[i]=false; uiCrT[i]=0; int r=UR_LOOK; v2 c{gW*.5f,34*s};
-      if(o.x<150*s&&o.y<80*s){ uiTap[0]=uiTap[1];uiTap[1]=uiTap[2];uiTap[2]=now; if(now-uiTap[0]<.9){uiGraph=!uiGraph;uiTap[0]=uiTap[1]=uiTap[2]=-9;} }
+  bool steer=false; uiJmpOn=false; uiJmpC=0; { static float ft=0; bool up=vc&&vc<4&&!gFeel.ground&&vc==uiVcP; ft=up?ft+uiDt:0; uiVFly=ft>.1f; } uiAirUi=air||uiVFly; uiMapOn=false; uiHbP=uiGasP=uiBrkP=false;
+  for(int i=0;i<10;i++){ Touch&t=gTouch[i]; v2 q{t.x,t.y};
+    if(t.began){ v2 o{t.x0,t.y0}; uiLast[i]=o; uiFired[i]=false; uiAcc[i]={0,0}; uiT[i]=now; uiStill[i]=true; uiLk[i]=false; uiCrT[i]=0; int r=UR_LOOK;
       if(cam)r=len(o-P)<36*s?UR_CAM:len(o-uiShutC())<52*s?UR_SHUT:UR_LOOK;
-      else if(row&&o.y<76*s&&fabsf(o.x-c.x)<116*s){ r=o.x<c.x-36*s?UR_MAP:o.x<c.x+36*s?UR_CAM:UR_PAUSE; plHaptic(HP_SOFT); uiRowT=now; }
-      else if(out&&len(o-uiHandC())<46*s){r=UR_HANDLE;plHaptic(HP_TICK);}
+      else if(len(o-P)<34*s)r=UR_PAUSE;
+      else if(gFun.map&&!shop&&!ride&&len(o-uiMiniC())<46*s)r=UR_MAP;
+      else if(action.on&&uiIn(action.box,o.x,o.y)){r=UR_USE;plHaptic(HP_TICK);}
       else if(vc==1&&len(o-uiRadC2())<36*s){r=UR_RADIO;uiRadA=0;plHaptic(HP_TICK);}
       else if(vc==1&&len(o-uiHbC())<44*s){r=UR_HB;plHaptic(HP_HEAVY);}
-      else if((foot||(vc&&vc!=4))&&len(o-uiJmpP())<58*s){ r=UR_ACT; uiJmpT0=now; uiJmpN=0; uiAirF={0,0}; plHaptic(HP_SOFT); if(sk&&!air)gIn.actDown=true; }
+      else if((foot||sport||(vc&&vc!=4))&&len(o-uiJmpP())<58*s){ r=UR_ACT; uiJmpT0=now; uiJmpN=0; uiAirF={0,0}; plHaptic(HP_SOFT); if(sk&&!air)gIn.actDown=true; }
       else if(foot&&len(o-uiStepC())<37*s){ r=UR_BOARD; plHaptic(HP_TICK); uiStepS.v=-9; }
       else if(vc>=4&&o.x>R-(vc==4?150:272)*s&&o.x<R-(vc==4?0:152)*s&&o.y>gH-230*s){r=UR_LEVER;plHaptic(HP_SOFT);}
       else if(vc&&vc<4&&o.x>R-(vc==1?338:388)*s&&o.x<R-144*s&&o.y>gH-172*s){ r=UR_PEDAL; plHaptic(HP_SOFT); if(o.x>R-(vc==1?242:298)*s)uiTapGas=now; }
@@ -180,8 +684,7 @@ void uiInput(){ float s=uiS(); double now=plNow(); uiDt=clampf((float)(now-uiT0)
       else if(!vc&&!ride&&o.x<gW*.45f&&uiStick<0){r=UR_STICK;uiStick=i;uiStickO=uiStickP=o;}
       uiRole[i]=r; }
     int r=uiRole[i]; if(!r)continue; bool end=t.ended||!t.down; v2 d=q-uiLast[i]; float mv=len(q-v2{t.x0,t.y0}); if(mv>14*s)uiStill[i]=false; bool tap=end&&uiStill[i]&&now-uiT[i]<.45;
-    // a short tap: top edge = the quiet row, near the token (or twice on the right) = touch the thing
-    if(tap&&(r==UR_LOOK||r==UR_STICK)&&!cam){ bool dbl=t.x>gW*.45f&&now-uiTapT<.38; if(t.y0<74*s&&t.x0>uiR()-80*s){uiResume=gState;gState=GS_PAUSE;uiSet=uiSetQ=true;plHaptic(HP_POP);auPlay(SN_COIN,.25f);} else if(t.y0<gH*.15f){uiRowT=now;plHaptic(HP_TICK);} else if(uiTokOn&&(dbl||len(q-uiTok)<90*s)&&now-uiUseT>.4){uiUseT=now;use(uiTok);uiCrT[i]=0;} if(t.x>gW*.45f)uiTapT=now; }
+    if(tap&&(r==UR_LOOK||r==UR_STICK)&&!cam){ bool dbl=t.x>gW*.45f&&now-uiTapT<.38; if(uiTokOn&&(dbl||len(q-uiTok)<90*s)&&now-uiUseT>.4){uiUseT=now;use(uiTok);uiCrT[i]=0;} if(t.x>gW*.45f)uiTapT=now; }
     if(r==UR_STICK){ uiStickP=q; float K=58*s; v2 e=q-uiStickO; float l=len(e); if(l>K*1.6f){uiStickO+=e*((l-K*1.6f)/l);e=q-uiStickO;l=len(e);} float m=saturate((l/K-.06f)/.86f); if(l>0&&!end)gIn.move={e.x/l*m,-e.y/l*m}; }
     else if(r==UR_WHEEL){ v2 H=uiHubC(vc),a=uiLast[i]-H; float l=std::max(len(a),40*s); uiRotT=clampf(uiRotT+(vc==1||vc==5?(l<150*s?cross(a,d)/(l*l)*1.15f:d.x/(100*s)):d.x/(95*s)),-1.55f,1.55f); steer=!end; if(tap&&len(q-H)<48*s){ uiHornT=now; uiBellS.v=26; plHaptic(HP_POP); auPlay(vc==1?SN_HORN:SN_BELL); uiBurst(H,0,{0,0}); } }
     else if(r==UR_PEDAL&&!end&&vc!=4&&len(q-uiJmpP())<46*s){ uiRole[i]=UR_ACT; uiJmpT0=now; uiJmpN=0; uiAirF={0,0}; plHaptic(HP_SOFT); }
@@ -189,7 +692,7 @@ void uiInput(){ float s=uiS(); double now=plNow(); uiDt=clampf((float)(now-uiT0)
     else if(r==UR_LEVER){ float o0=uiLev; uiLev=clampf(uiLev-d.y/(70*s),-1,1); if((int)floorf(o0*5)!=(int)floorf(uiLev*5))plHaptic(HP_TICK); if(end&&fabsf(uiLev)<.16f)uiLev=0; }
     else if(r==UR_HB&&!end){ uiHbP=true; act=true; }
     else if(r==UR_RADIO){ uiRadA+=(d.x-d.y)/(26*s); int st=(int)uiRadA; if(tap)st=1; if(st){uiRadA-=tap?0:st;gRadio=((gRadio+st)%(RADIO_COUNT+1)+RADIO_COUNT+1)%(RADIO_COUNT+1);plHaptic(HP_TICK);uiRadS.v+=st*9;} if(!end||st)uiRadT=now; }
-    else if(r==UR_HANDLE){ float p=t.x0-q.x; uiHnd.x=clampf(p/(40*s),0,1.2f); if((p>26*s||tap)&&now-uiUseT>.6){uiUseT=now;uiRole[i]=UR_DEAD;use(uiHandC());} }
+    else if(r==UR_USE){ if(end&&uiIn(action.box,q.x,q.y)&&now-uiUseT>.4){uiUseT=now;use({action.box.x+action.box.w*.5f,action.box.y+27*s});} }
     else if(r==UR_BOARD){ if(end&&len(q-uiStepC())<56*s&&foot){ gIn.board=true; uiStepS.v=14; uiBdF.v=26; plHaptic(HP_HEAVY); auPlay(SN_LAND,.4f); } }
     else if(r==UR_ACT){ bool fly=air||(foot&&!sk&&gPl.p.y>mapGround(gPl.p.x,gPl.p.z,gPl.p.y)+.15f)||uiVFly; uiAirF=uiAirF*expf(-uiDt*9)+d;
       if(fly&&!uiCrT[i]&&uiJmpC<=0){ uiJmpT0=now; if(!uiFired[i]&&len(uiAirF)>24*s){v2 f=norm(uiAirF);gIn.flick={f.x,-f.y};uiFired[i]=true;uiAirT=now;uiLast2=f;plHaptic(HP_POP);uiBurst(q,2,f);} }
@@ -197,18 +700,15 @@ void uiInput(){ float s=uiS(); double now=plNow(); uiDt=clampf((float)(now-uiT0)
         if(vc){gIn.hopCharge=std::max(.01f,c);} else if(sk)act=true;
         if(end){ if(vc){gIn.hopCharge=0;gIn.hop=std::max(.25f,c);} else if(sk){act=false;gIn.actUp=true;} else {gIn.actDown=true;act=true;uiPopT=now+.05;} uiCrT[i]=0; uiPopJ(); } } }
     else if(r==UR_MAP&&!end)uiMapOn=true;
-    else if(r==UR_LOOK){ float k=.85f*PI/(gW*.5f)*(cam?.6f:1.f); bool fly=air||uiVFly; uiAcc[i]=uiAcc[i]*expf(-uiDt*9)+d; v2 a=uiAcc[i];
+    else if(r==UR_LOOK){ float k=.85f*PI/(gW*.5f)*(cam?.6f:1.f)*uiCameraSpeed(); bool fly=air||uiVFly; uiAcc[i]=uiAcc[i]*expf(-uiDt*9)+d; v2 a=uiAcc[i];
       if(fly&&!cam){ if(!uiFired[i]&&len(a)>24*s){ v2 f=norm(a); gIn.flick={f.x,-f.y}; uiFired[i]=true; uiAirT=now; uiLast2=f; plHaptic(HP_POP); uiBurst(q,2,f); } }
       else { uiFired[i]=false; uiAcc[i]*=.6f; if(uiLk[i])uiLookQ+=v2{d.x*k,-d.y*k}; else if(mv>6*s)uiLk[i]=true; } }
-    uiLast[i]=q; if(end){ if(r==UR_STICK&&uiStick==i)uiStick=-1; if(r==UR_PAUSE&&len(q-v2{gW*.5f+72*s,34*s})<60*s)gState=GS_PAUSE; if(r==UR_CAM)meCamera(!cam); if(r==UR_SHUT){meShoot();plHaptic(HP_POP);} uiRole[i]=0; } }
+    uiLast[i]=q; if(end){ if(r==UR_STICK&&uiStick==i)uiStick=-1; if(r==UR_PAUSE&&len(q-P)<60*s)gState=GS_PAUSE; if(r==UR_CAM)meCamera(!cam); if(r==UR_SHUT){meShoot();plHaptic(HP_POP);} uiRole[i]=0; } }
   if(uiPopT>0){ if(now>=uiPopT){gIn.actUp=true;uiPopT=0;}else act=true; } gIn.act=act;
   if(!steer)uiRotT*=expf(-uiDt*9); uiCrit(uiRotS,uiRotT,38,uiDt); if(!vc){ uiCrit(uiMvX,gIn.move.x,50,uiDt); uiCrit(uiMvY,gIn.move.y,50,uiDt); gIn.move={uiMvX.x,uiMvY.x}; float l=len(gIn.move); if(l<.012f)gIn.move={0,0}; else if(l>1)gIn.move=gIn.move/l; } else {uiMvX={};uiMvY={};} if(vc&&vc!=4){ float x=clampf(uiRotT/1.35f,-1,1),m=saturate((fabsf(x)-.03f)/.97f); gIn.move.x=(x<0?-1:1)*m*(.65f+.35f*m); uiSteerV+=(gIn.move.x-uiSteerV)*(1-expf(-uiDt*48)); gIn.move.x=uiSteerV; }
   if(vc&&vc<4){ bool on=gIn.hopCharge>0||gIn.hop>0; if(gas>0){uiGasHold=gas;uiGasT=now;} else if(uiGasHold>0){ if(on&&now-uiGasT<.6)uiGasT=now; if(now-uiGasT<.35&&(on||uiJmpUp.x>.05f||fabsf(uiJmpUp.v)>1))gas=uiGasHold; else if(now-uiGasT>.6)uiGasHold=0; } }
-  if(vc>=4){gas=std::max(0.f,uiLev);brk=std::max(0.f,-uiLev);} static double tk=0; if(uiGasP&&vc==1&&now-tk>.16-.09*gFeel.rpm){tk=now;plHaptic(HP_TICK);} uiGas=gIn.gas=gas; uiBrk=gIn.brake=brk; gIn.look=uiLookQ*(1-expf(-uiDt*50)); uiLookQ-=gIn.look;
-  uiSlide.to(vc?1:0,190,19); uiGasS.to(gas,700,30); uiBrkS.to(brk,700,30); uiHbS.to(uiHbP?1:0,420,18); uiBellS.to(0,260,7); uiRadS.to(0,300,16); uiLevS.to(uiLev,500,28); uiBdS.to(0,150,11); uiBdF.to(0,90,9); bool hh=false; for(int r:uiRole)hh|=r==UR_HANDLE; if(!hh)uiHnd.to(0,260,12); uiCrank+=uiDt*(2+gFeel.speed*1.3f)*(gas>0?1:0); } }
-
-static void uiShadow(float x,float y,float w,float h,float r,float sp,float a); extern const uint32_t uiDark;
-// ---- minimap
+  if(vc>=4){gas=std::max(0.f,uiLev);brk=std::max(0.f,-uiLev);} static double tk=0; if(uiGasP&&vc==1&&now-tk>.16-.09*gFeel.rpm){tk=now;plHaptic(HP_TICK);} gIn.gas=gas; gIn.brake=brk; gIn.look=uiLookQ*(1-expf(-uiDt*50)); uiLookQ-=gIn.look;
+  uiSlide.to(vc?1:0,190,19); uiGasS.to(gas,700,30); uiBrkS.to(brk,700,30); uiHbS.to(uiHbP?1:0,420,18); uiBellS.to(0,260,7); uiRadS.to(0,300,16); uiLevS.to(uiLev,500,28); uiBdS.to(0,150,11); uiBdF.to(0,90,9); uiCrank+=uiDt*(2+gFeel.speed*1.3f)*(gas>0?1:0); } }
 static std::vector<int> uiMb,uiMr,uiMa,uiMn; static std::vector<int> uiSp; static int uiSpMap=-1; static size_t uiSpN=0; struct UiSeg{v2 a,b;uint8_t k;}; static UiSeg uiSeg[260]; static int uiSegN=0; struct UiTz{float y0,y1,a0,b0,a1,b1;}; static UiTz uiTz[70]; static int uiTzN=0;
 static v2 uiMapP; static double uiMapT=-9; static struct{v2 p;bool seen;} uiDot[40]; static int uiDotN=0; static int uiNear=-1;
 static bool uiSeen(int k){return k<(int)gSpaetiSeen.size()&&gSpaetiSeen[k];}
@@ -237,72 +737,32 @@ static void uiMap(){ float s=uiS(),R=uiMapR,k=R/140; v2 C=uiMapQ; if(plNow()-uiM
   float a=wrapPi(gPl.yaw-atan2f(f.x,-f.y)); v2 u{sinf(a),-cosf(a)},r{-u.y,u.x}; float z=6*s; uiDisc(C.x,C.y,8*s,uiA(uiInk,.55f)); uiTri(C+u*z,C-u*(z*.7f)+r*(z*.7f),C-u*(z*.3f),uiCream); uiTri(C+u*z,C-u*(z*.3f),C-u*(z*.7f)-r*(z*.7f),uiCream);
   v2 N{C.x+dot(v2{0,-1},rt)*(R+1.5f*s),C.y-dot(v2{0,-1},f)*(R+1.5f*s)}; uiDisc(N.x,N.y,6*s,uiDark); uiText(N.x,N.y-4.6f*s,8.5f*s,uiCream,"N",1); }
 
-// ---- screens
-static void uiShadow(float x,float y,float w,float h,float r,float sp,float a){ v2 in[25],ou[25]; int n=0; const v2 c[4]={{x+w-r,y+r},{x+w-r,y+h-r},{x+r,y+h-r},{x+r,y+r}}; for(int k=0;k<4;k++)for(int j=0;j<6;j++){float t=(k-1+j/5.f)*PI*.5f;v2 d{cosf(t),sinf(t)};in[n]=c[k]+d*(r-1);ou[n++]=c[k]+d*(r+sp);} in[24]=in[0];ou[24]=ou[0]; uint32_t A=rgba8(8,8,14,(int)(a*255)),Z=rgba8(8,8,14,0),M=rgba8(8,8,14,(int)(a*80));
-  for(int i=0;i<24;i++){ v2 p=in[i],q=in[i+1],p1=lerp(in[i],ou[i],.45f),q1=lerp(in[i+1],ou[i+1],.45f),p2=ou[i],q2=ou[i+1]; uiQuad4({p.x,p.y,0,0,A},{q.x,q.y,0,0,A},{q1.x,q1.y,0,0,M},{p1.x,p1.y,0,0,M}); uiQuad4({p1.x,p1.y,0,0,M},{q1.x,q1.y,0,0,M},{q2.x,q2.y,0,0,Z},{p2.x,p2.y,0,0,Z}); } }
-extern const uint32_t uiDark=rgb(16,17,23);
-static void uiShText(float x,float y,float px,uint32_t c,const char*t,int al=0,bool b=false){ float a=(c>>24)/255.f,o=px*.045f; auto f=[&](float X,float Y,uint32_t k){if(b)uiBold(X,Y,px,k,t,al);else uiText(X,Y,px,k,t,al);}; float w0=uiWt; if(!b)uiWt=w0+1.15f; f(x,y+o*.6f,rgba8(8,8,14,(int)(b?120*a:120*a))); uiWt=w0; f(x,y,c); }
-static void uiBtnC(v2 p,float r,int ic,float ir,float a,float press,bool on=false){ float s=uiS(); r*=1-.06f*press; uiShadow(p.x-r,p.y-r,2*r,2*r,r,9*s,.28f*a); uiDisc(p.x,p.y,r,press>.02f?uiA(uiCream,(.2f+.65f*press)*a):uiA(uiDark,.42f*a)); uiRing(p.x,p.y,r-.5f*s,1.1f*s,uiA(on?uiYel:uiCream,(on?.8f:.32f)*a)); uiIcon(ic,p.x,p.y,ir,uiA(press>.5f?uiDark:uiCream,.95f*a)); }
-static void uiArt(int i,float x,float y,float h,uint32_t c){ float w=h*.035f; auto L=[&](float a,float b,float d,float e){uiLine(x+a*h,y+b*h,x+d*h,y+e*h,w,c);};
-  if(i==0){ L(-.6f,0,.6f,0);L(-.45f,0,-.45f,-.35f);L(.45f,0,.45f,-.35f);L(-.45f,-.35f,.45f,-.35f);uiArc(x,y-.45f*h,.24f*h,PI,2*PI,w,c);L(-.24f,-.35f,-.24f,-.45f);L(.24f,-.35f,.24f,-.45f);L(0,-.69f,0,-.92f);L(-.05f,-.85f,.05f,-.85f); for(int k=-1;k<=1;k+=2){uiArc(x+k*.38f*h,y-.4f*h,.08f*h,PI,2*PI,w,c);L(k*.38f,-.48f,k*.38f,-.58f);} for(int k=-2;k<=2;k++)L(k*.13f,-.02f,k*.13f,-.24f); }
-  else if(i==1){ L(-.6f,0,.6f,0);L(-.05f,0,-.022f,-.6f);L(.05f,0,.022f,-.6f);uiDisc(x,y-.66f*h,.085f*h,c);L(0,-.7f,0,-1.02f);L(-.55f,0,-.55f,-.3f);L(-.55f,-.3f,-.25f,-.3f);L(-.25f,-.3f,-.25f,0);L(.25f,0,.25f,-.4f);L(.25f,-.4f,.5f,-.4f);L(.5f,-.4f,.5f,0); }
-  else { L(-.65f,-.3f,.65f,-.3f);L(-.65f,-.24f,.65f,-.24f);for(int k=-1;k<=1;k++){L(k*.42f,0,k*.42f,-.24f);L(k*.42f,-.12f,k*.42f-.12f,-.24f);L(k*.42f,-.12f,k*.42f+.12f,-.24f);} L(-.5f,-.36f,.5f,-.36f);L(-.5f,-.62f,.5f,-.62f);L(-.5f,-.36f,-.5f,-.62f);L(.5f,-.36f,.5f,-.62f);for(int k=-2;k<=2;k++)L(k*.167f,-.45f,k*.167f,-.62f);L(-.5f,-.45f,.5f,-.45f);L(-.65f,0,.65f,0); } }
-static void uiBack(float a){ uiGrad(0,0,gW,gH,uiA(rgb(13,15,22),a),uiA(rgb(40,33,38),a)); }
-static void uiMoon(float x,float y,float r,float p,uint32_t c){ float sg=1; if(p>.5f){p=1-p;sg=-1;} float k=cosf(2*PI*p); v2 a{},b{}; for(int i=0;i<=16;i++){float t=(i/16.f-.5f)*PI,cs=cosf(t),sn=sinf(t);v2 A{x+sg*cs*r,y+sn*r},B{x+sg*k*cs*r,y+sn*r};if(i){uiTri(a,A,B,c);uiTri(a,B,b,c);}a=A;b=B;} }
-static void uiGlow(float x,float y,float r,uint32_t c,float a){ uint32_t A=uiA(c,a),Z=uiA(c,0); for(int i=0;i<24;i++){float t=i*PI/12,u=t+PI/12;UiV*q=uiRes(3);q[0]={x,y,0,0,A};q[1]={x+cosf(t)*r,y+sinf(t)*r,0,0,Z};q[2]={x+cosf(u)*r,y+sinf(u)*r,0,0,Z};} }
-static int uiWxNow(){ const World&w=gWorld; return w.snow>.08f?WX_SNOW:w.rain>.75f&&w.cloud>.8f&&w.wind>9?WX_STORM:w.rain>.3f?WX_RAIN:w.rain>.05f?WX_DRIZZLE:w.fog>.4f?WX_FOG:w.cloud>.75f?WX_OVERCAST:w.cloud>.25f?WX_CLOUDY:WX_CLEAR; }
-static void uiWxIcon(int k,float x,float y,float r,uint32_t c,bool night){ float T=(float)fmod(plNow(),600),w=r*.13f; auto cloud=[&](float x,float y,float r,uint32_t c){uiDisc(x-r*.45f,y+r*.08f,r*.32f,c);uiDisc(x+r*.02f,y-r*.16f,r*.46f,c);uiDisc(x+r*.5f,y+r*.06f,r*.34f,c);uiPanel(x-r*.6f,y+r*.02f,r*1.3f,r*.38f,r*.19f,c);};
-  auto sun=[&](float x,float y,float r){ if(night){uiMoon(x,y,r*.7f,.18f,c);return;} uiDisc(x,y,r*.42f,uiYel); for(int i=0;i<8;i++){float a=T*.25f+i*PI/4;uiLine(x+cosf(a)*r*.66f,y+sinf(a)*r*.66f,x+cosf(a)*r*.9f,y+sinf(a)*r*.9f,w,uiYel);} };
-  uint32_t g=shade(c,.72f),bl=rgb(140,190,235); switch(k){ case WX_CLEAR:sun(x,y,r);break; case WX_CLOUDY:sun(x+r*.35f,y-r*.3f,r*.75f);cloud(x-r*.1f+sinf(T*.8f)*r*.06f,y+r*.2f,r*.9f,c);break; case WX_OVERCAST:cloud(x+r*.25f-sinf(T*.6f)*r*.06f,y-r*.22f,r*.8f,g);cloud(x-r*.1f,y+r*.2f,r*.95f,c);break;
-    case WX_DRIZZLE:case WX_RAIN:case WX_STORM:{ cloud(x,y-r*.25f,r,k==WX_DRIZZLE?c:g); int n=k==WX_DRIZZLE?2:4; for(int i=0;i<n;i++){float f=T*(k==WX_DRIZZLE?.9f:1.8f)+i*.37f;f-=floorf(f);if(k==WX_STORM&&(i==1||i==2))continue;float X=x+(i-(n-1)*.5f)*r*.34f-f*r*.12f,Y=y+r*(.25f+f*.5f);uiLine(X,Y,X-r*.05f,Y+r*(k==WX_DRIZZLE?.08f:.2f),w*.9f,uiA(bl,1-f*f));}
-      if(k==WX_STORM){v2 p[4]={{x+r*.12f,y+r*.1f},{x-r*.14f,y+r*.5f},{x+r*.1f,y+r*.5f},{x-r*.1f,y+r*.95f}};uiStroke(p,4,w*1.2f,uiA(uiYel,.65f+.35f*sinf(T*7)));} break; }
-    case WX_FOG:for(int i=0;i<4;i++){float o=sinf(T*.7f+i*1.7f)*r*.14f,l=r*(i&1?.6f:.8f);uiLine(x-l+o,y+(i-1.5f)*r*.4f,x+l+o,y+(i-1.5f)*r*.4f,w,uiA(c,.55f+.12f*i));}break;
-    default:cloud(x,y-r*.25f,r,c);for(int i=0;i<5;i++){float f=T*.4f+i*.41f;f-=floorf(f);uiDisc(x+(i-2)*r*.3f+sinf(T*1.5f+i)*r*.08f,y+r*(.25f+f*.65f),r*.085f,uiA(uiCream,1-f*f));} } }
-static uint32_t uiMix(uint32_t a,uint32_t b,float t){ return rgba8((int)lerp(a&255,b&255,t),(int)lerp((a>>8)&255,(b>>8)&255,t),(int)lerp((a>>16)&255,(b>>16)&255,t),(int)lerp(a>>24,b>>24,t)); }
-static uint32_t uiSkyC(float e){ const float k[7]={-30,-12,-5,0,6,20,65}; const uint32_t c[7]={rgb(30,36,70),rgb(48,58,112),rgb(120,92,150),rgb(236,128,88),rgb(250,190,120),rgb(150,196,232),rgb(104,170,232)}; if(e<=k[0])return c[0]; for(int i=0;i<6;i++)if(e<k[i+1])return uiMix(c[i],c[i+1],(e-k[i])/(k[i+1]-k[i])); return c[6]; }
-static void uiX(v2 p){ float s=uiS(),d=6*s; uiDisc(p.x,p.y,18*s,uiA(uiDark,.45f)); uiLine(p.x-d,p.y-d,p.x+d,p.y+d,1.8f*s,uiCream); uiLine(p.x-d,p.y+d,p.x+d,p.y-d,1.8f*s,uiCream); }
-static void uiWorldUi(){ float s=uiS(),L=gInsetL+36*s; UiDial D=uiDg(); char t[128]; int mo,da; uiDoy(uiWd,mo,da); float dn=smoothstep(4,-8,uiEl(uiWd,uiWh)); uiGrad(0,0,gW,120*s,uiA(uiDark,.74f),uiA(uiDark,.26f)); uiGrad(0,120*s,gW,D.yh-120*s,uiA(uiDark,.26f),uiA(uiDark,.42f)); uiGrad(0,D.yh,gW,gH-D.yh,uiA(uiDark,.42f),uiA(uiDark,.88f));
-  int mm=(int)(uiWh*60+.01f)%1440; snprintf(t,128,"%02d:%02d",mm/60,mm%60); float o=uiWt; uiWt=.62f; uiShText(L,14*s,54*s,uiCream,t); uiWt=o; static const char*Mn[12]={"January","February","March","April","May","June","July","August","September","October","November","December"}; snprintf(t,128,"%d %s",da,Mn[mo-1]); uiShText(L+1*s,76*s,15*s,uiCream,t); { float up=uiNoon(uiWd)-uiHalf(uiWd),dw=uiNoon(uiWd)+uiHalf(uiWd); bool r=uiWh<up,n=uiWh>=dw; float e=r?up:n?uiNoon((uiWd+1)%365)-uiHalf((uiWd+1)%365):dw; int q=(int)(e*60+.5f),l=(int)(uiHalf(uiWd)*120+.5f); snprintf(t,128,"%s %d:%02d · %d h %02d of daylight",r?"Sunrise":n?"Sunrise tomorrow":"Sunset",q/60,q%60,l/60,l%60); uiShText(L+1*s,97*s,12.5f*s,uiA(uiCream,.85f),t); }
-  // the sun's true path over Berlin on this day; colour is the light of that hour
-  auto X=[&](float h){return D.x0+(D.x1-D.x0)*h/24;}; auto Y=[&](float e){return D.yh-(e>0?62*D.up*powf(e/62,.72f):e*D.dn);}; const int N=96; for(int i=0;i<N;i++){ float h0=i*24.f/N,h1=(i+1)*24.f/N,e0=uiEl(uiWd,h0),e1=uiEl(uiWd,h1); uint32_t c0=uiSkyC(e0),c1=uiSkyC(e1); float x0=X(h0),x1=X(h1),y0=Y(e0),y1=Y(e1); uiQuad4({x0,y0,0,0,uiA(c0,.5f)},{x1,y1,0,0,uiA(c1,.5f)},{x1,D.yh,0,0,uiA(c1,.06f)},{x0,D.yh,0,0,uiA(c0,.06f)}); v2 n=norm(v2{y0-y1,x1-x0})*(2.4f*s); uiQuad4({x0+n.x,y0+n.y,0,1,c0},{x1+n.x,y1+n.y,0,1,c1},{x1-n.x,y1-n.y,0,-1,c1},{x0-n.x,y0-n.y,0,-1,c0}); }
-  uiRect(D.x0,D.yh,D.x1-D.x0,std::max(1.f,.8f*s),uiA(uiCream,.5f)); for(int h=0;h<=24;h++){bool b=h%6==0;uiRect(X(h),D.yh-(b?5:2.5f)*s,std::max(1.f,.8f*s),(b?10:5)*s,uiA(uiCream,b?.7f:.35f));}
-  for(int k=-1;k<=1;k+=2){ float h=uiNoon(uiWd)+k*uiHalf(uiWd),x=X(h); int m=(int)(h*60+.5f); uiDisc(x,D.yh,3.2f*s,rgb(250,180,110)); snprintf(t,128,"%d:%02d",m/60,m%60); uiText(x+k*8*s,D.yh-19*s,12*s,uiA(uiCream,.85f),t,k<0?2:0); }
-  float e=uiEl(uiWd,uiWh),kx=X(uiWh),ky=Y(e); uiRect(kx-.4f*s,std::min(ky,D.yh),.8f*s,fabsf(ky-D.yh),uiA(uiCream,.4f)); float br=1+.04f*sinf((float)fmod(plNow(),600)*1.6f); if(dn<.5f){uiGlow(kx,ky,58*s*br,rgb(255,190,110),.55f);uiDisc(kx,ky,15*s,uiMix(rgb(255,240,205),rgb(255,150,80),smoothstep(14,-1,e)));} else {uiGlow(kx,ky,46*s*br,rgb(150,175,235),.4f);uiDisc(kx,ky,15*s,rgb(46,52,80));uiMoon(kx,ky,15*s,gWorld.moonPhase,rgb(240,238,226));}
-  // the year
-  static const char*M3[12]={"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"}; const uint32_t sc[13]={rgb(170,195,220),rgb(165,190,215),rgb(170,190,150),rgb(165,205,120),rgb(120,190,95),rgb(95,175,85),rgb(110,175,75),rgb(150,175,70),rgb(205,170,70),rgb(220,130,60),rgb(150,115,95),rgb(160,180,205),rgb(170,195,220)};
-  float W=D.x1-D.x0; for(int i=0;i<12;i++){ float x0=D.x0+W*uiMD[i]/365,x1=D.x0+W*uiMD[i+1]/365; uiQuad4({x0,D.ym-1.5f*s,0,0,sc[i]},{x1,D.ym-1.5f*s,0,0,sc[i+1]},{x1,D.ym+1.5f*s,0,0,sc[i+1]},{x0,D.ym+1.5f*s,0,0,sc[i]}); uiRect(x0,D.ym-5*s,std::max(1.f,.8f*s),10*s,uiA(uiCream,.4f)); uiText((x0+x1)*.5f,D.ym+9*s,12*s,uiA(uiCream,mo==i+1?1:.55f),M3[i],1); }
-  float yx=D.x0+W*(uiWd+.5f)/365; uiShadow(yx-10*s,D.ym-10*s,20*s,20*s,10*s,6*s,.4f); uiDisc(yx,D.ym,10*s,uiCream); uiDisc(yx,D.ym,4*s,uiDark);
-  for(int i=0;i<uiBn;i++){ UiBtn&b=uiB[i]; bool h=uiHot==b.id; if(b.id==51)uiX(uiPauseC()); else if(b.id<35){uiPanel(b.x,b.y+5*s,b.w,b.h-10*s,17*s,uiA(h?uiCream:uiDark,h?.9f:.45f));uiText(b.x+b.w*.5f,b.y+b.h*.5f-6.5f*s,13*s,h?uiDark:uiCream,b.t,1);} else if(b.id==50){bool on=uiWlive;uiPanel(b.x,b.y+4*s,b.w,b.h-8*s,25*s,on?uiA(uiCream,.94f):uiA(uiCream,h?.35f:.15f));uiDisc(b.x+24*s,b.y+b.h*.5f,4.5f*s*(on?br*1.05f:1),on?rgb(225,60,50):uiA(uiCream,.5f));uiFit(b.x+38*s,b.y+b.h*.5f-7.5f*s,15*s,on?uiDark:uiCream,b.t,0,b.w-54*s);}
-    else { int k=b.id-40; bool on=!uiWlive&&k==uiWx0; float cx=b.x+b.w*.5f,cy=b.y+b.h*.5f-3*s; if(on||h)uiDisc(cx,cy,25*s,uiA(uiCream,h?.28f:.16f)); uiWxIcon(k,cx,cy,14*s,uiCream,dn>.5f); if(on||(uiWlive&&k==uiWxNow()))uiDisc(cx,b.y+b.h-5*s,2*s,uiYel); } } }
-static void uiCredits(){ float s=uiS(); uiBack(.94f); uiBold(gW*.5f,gH*.1f,30*s,uiCream,"SPÄTI SURFIN",1); const char*t[]={"Map data © OpenStreetMap contributors (ODbL)","openstreetmap.org/copyright","Textures and sky: Poly Haven, ambientCG (CC0)","Sound and music: made by the game itself","A fan game. Not affiliated with BVG or any brand."};
-  for(int i=0;i<5;i++)uiFit(gW*.5f,gH*.1f+(60+i*30)*s,(i==0||i==2?17:14)*s,i==0||i==2?uiCream:uiA(uiCream,.6f),t[i],1,gW-gInsetL-gInsetR-48*s);
-  for(int i=0;i<uiBn;i++){UiBtn&b=uiB[i];uiPanel(b.x,b.y+8*s,b.w,b.h-16*s,24*s,uiA(uiCream,uiHot==b.id?.3f:.13f));uiText(b.x+b.w*.5f,b.y+b.h*.5f-9*s,17*s,uiCream,b.t,1);} }
-static void uiLoad(){ float s=uiS(); uiBack(1); static const char*st[]={"Gesundbrunnen","Voltastr.","Bernauer Str.","Rosenthaler Platz","Weinmeisterstr.","Alexanderplatz","Jannowitzbrücke","Heinrich-Heine-Str.","Moritzplatz","Kottbusser Tor","Schönleinstr.","Hermannplatz"}; const int n=12;
-  float L=gInsetL+90*s,R=uiR()-90*s,y=gH*.56f,p=saturate(gLoad); uiIcon(UI_U,L-6*s,gH*.2f,20*s,uiCream); uiBold(L+28*s,gH*.2f-14*s,28*s,uiCream,"U8"); uiText(L+82*s,gH*.2f-8*s,16*s,uiA(uiCream,.7f),"Zurückbleiben, bitte.");
-  uiLine(L,y,R,y,5*s,uiA(uiCream,.16f)); if(p>.001f)uiLine(L,y,L+(R-L)*p,y,5*s,rgb(62,112,190));
-  for(int i=0;i<n;i++){ float t=(float)i/(n-1),x=L+(R-L)*t; bool on=p>=t-.001f; uiDisc(x,y,6*s,on?uiCream:rgb(90,84,92)); uiDisc(x,y,3.6f*s,on?rgb(62,112,190):rgb(34,32,38)); float yy=i&1?y+18*s+(i&2?17*s:0):y-30*s-(i&2?17*s:0); uiText(x,yy,12*s,uiA(uiCream,on?.95f:.4f),st[i],1); }
-  float x=L+(R-L)*p; uiPanel(x-24*s,y-8*s,48*s,16*s,5*s,uiYel); for(int k=0;k<4;k++)uiPanel(x-20*s+k*10.5f*s,y-5*s,8.5f*s,6*s,1.5f*s,uiInk); }
-static void uiGraphDraw(){ static float h[3][120]; static int k=0; float ms=gStats.fps>1?1000/gStats.fps:uiDt*1000; h[0][k]=uiDt*1000;h[1][k]=gStats.cpuMs;h[2][k]=gStats.gpuMs;k=(k+1)%120; float s=uiS(),x=gInsetL+16*s,y=122*s,W=240*s,H=60*s; uiPanel(x,y,W+16*s,H+62*s,10*s,uiA(uiInk,.8f)); x+=8*s;y+=8*s; float b=W/120,q=H/20; const uint32_t c[3]={rgba8(255,255,255,90),uiYel,rgb(90,190,255)};
-  for(int j=0;j<120;j++){int i=(k+j)%120;for(int m=0;m<3;m++){float v=std::min(h[m][i]*q,H);if(m==0)uiRect(x+j*b,y+H-v,b,v,c[0]);else uiRect(x+j*b,y+H-v,b,2*s,c[m]);}} uiRect(x,y+H-8.33f*q,W,s,uiGreen);
-  char t[96]; snprintf(t,96,"%.0f fps  %.1f ms  %dp",gStats.fps,ms,gStats.rh); uiText(x,y+H+6*s,12*s,uiCream,t); snprintf(t,96,"cpu %.1f  gpu %.1f",gStats.cpuMs,gStats.gpuMs); uiText(x,y+H+22*s,12*s,uiCream,t); snprintf(t,96,"%d draws  %dk tris",gStats.draws,gStats.tris/1000); uiText(x,y+H+38*s,12*s,uiCream,t); }
-static void uiFade(int from,float a){ for(int i=from;i<uiN;i++)uiBuf[i].rgba=uiA(uiBuf[i].rgba,a); }
-static void uiXf(int from,v2 c,float a,float k,v2 o={0,0}){ float C=cosf(a)*k,S=sinf(a)*k; for(int i=from;i<uiN;i++){float x=uiBuf[i].x-c.x,y=uiBuf[i].y-c.y;uiBuf[i].x=c.x+o.x+x*C-y*S;uiBuf[i].y=c.y+o.y+x*S+y*C;} }
-static void uiOrb(float x,float y,float r,uint32_t l,uint32_t d){ uiDisc(x,y,r,d); r*=.965f; v2 h{x-r*.3f,y-r*.36f}; for(int i=0;i<28;i++){float a=i*PI/14,b=a+PI/14;UiV*q=uiRes(3);q[0]={h.x,h.y,0,0,l};q[1]={x+cosf(a)*r,y+sinf(a)*r,0,0,d};q[2]={x+cosf(b)*r,y+sinf(b)*r,0,0,d};} }
-static void uiQ(v2 a,v2 b,v2 c,v2 d,uint32_t t,uint32_t u){ uiQuad4({a.x,a.y,0,0,t},{b.x,b.y,0,0,t},{c.x,c.y,0,0,u},{d.x,d.y,0,0,u}); }
-static void uiCamIcon(v2 p,float r,uint32_t c){ float w=r*.15f; v2 q[8]={{p.x-r,p.y-r*.5f},{p.x-r*.5f,p.y-r*.5f},{p.x-r*.3f,p.y-r*.8f},{p.x+r*.3f,p.y-r*.8f},{p.x+r*.5f,p.y-r*.5f},{p.x+r,p.y-r*.5f},{p.x+r,p.y+r*.7f},{p.x-r,p.y+r*.7f}}; uiStroke(q,8,w,c,true); uiRing(p.x,p.y+r*.05f,r*.36f,w,c); }
-const uint32_t uiLe=rgb(58,42,34),uiLd=rgb(22,17,16),uiMe=rgb(206,208,212),uiMd=rgb(84,88,96),uiBr=rgb(236,196,110),uiBd=rgb(120,82,34),uiWo=rgb(168,112,62),uiWd2=rgb(84,50,28);
 static void uiWheelDraw(v2 c,float R,float a,bool wood,float horn){ float s=uiS(); uint32_t L=wood?uiWo:uiLe,D=wood?uiWd2:uiLd; uiShadow(c.x-R,c.y-R,2*R,2*R,R,16*s,.0f); for(int k=0;k<(wood?6:3);k++){ float t=a+(wood?k*PI/3:(k==0?PI*.5f:k==1?-.12f:PI+.12f)); v2 d{cosf(t),sinf(t)},n{-d.y,d.x}; float w=(wood?6:11)*s; uiQ(c+d*(20*s)+n*w,c+d*(20*s)-n*w,c+d*(R-4*s)-n*(w*.7f),c+d*(R-4*s)+n*(w*.7f),wood?uiWo:uiMd,wood?uiWd2:rgb(48,50,56)); if(!wood)uiLine(c.x+d.x*34*s,c.y+d.y*34*s,c.x+d.x*(R-16*s),c.y+d.y*(R-16*s),1.6f*s,rgba8(210,212,218,120)); }
   uiRing(c.x,c.y,R,17*s,D); uiRing(c.x,c.y,R,12*s,L); uiArc(c.x,c.y,R+2.5f*s,PI*1.12f,PI*1.7f,2.6f*s,rgba8(255,236,214,95)); for(int k=0;k<40;k++){float t=a+k*2*PI/40,x=cosf(t),y=sinf(t);uiLine(c.x+x*(R-4.5f*s),c.y+y*(R-4.5f*s),c.x+x*(R-1*s),c.y+y*(R-1*s),1.1f*s,rgba8(230,200,160,wood?0:80));} v2 m{sinf(a),-cosf(a)}; if(!wood)uiLine(c.x+m.x*(R-6*s),c.y+m.y*(R-6*s),c.x+m.x*(R+6*s),c.y+m.y*(R+6*s),5*s,rgb(196,58,44));
   float h=(33-4*horn)*s; uiOrb(c.x,c.y,h,wood?uiBr:rgb(74,68,66),wood?uiBd:rgb(24,22,24)); uiRing(c.x,c.y,h*.8f,1.2f*s,rgba8(230,225,215,90)); }
 static void uiPedalDraw(float x,float y,float w,float h,float p){ float s=uiS(),dn=p*15*s,in=p*w*.09f; v2 a{x+in,y+dn},b{x+w-in,y+dn},c{x+w+3*s-in*.3f,y+h+dn*.25f},d{x-3*s+in*.3f,y+h+dn*.25f}; uiShadow(x,y+8*s,w,h,8*s,12*s,.45f*(1-.6f*p)); float k=1-.28f*p; uiQ(a+v2{0,6*s},b+v2{0,6*s},c+v2{0,7*s},d+v2{0,7*s},rgb(30,31,35),rgb(18,18,21)); uiQ(a,b,c,d,shade(uiMe,k),shade(uiMd,k)); int n=(int)(h/(13*s)); for(int i=0;i<n;i++){ float t=(i+.6f)/n; v2 l=lerp(a,d,t),r=lerp(b,c,t); uiLine(l.x+8*s,l.y,r.x-8*s,r.y,5*s,rgb(26,26,30)); uiLine(l.x+9*s,l.y-1.6f*s,r.x-9*s,r.y-1.6f*s,1.1f*s,rgba8(255,255,255,90)); } uiLine(a.x+2*s,a.y+s,b.x-2*s,b.y+s,1.6f*s,rgba8(255,250,240,150)); }
 static void uiBoardDraw(v2 c,float a,float flip,float k){ float s=uiS()*k,L=58*s; int f=uiN; float cy=cosf(flip),W=std::max(3*s,fabsf(cy)*13*s); bool bot=cy<0; for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2)uiOrb(c.x+i*34*s,c.y+j*(W+1*s),5.2f*s,uiCream,rgb(150,140,124)); v2 p[2]={{c.x-L+W,c.y},{c.x+L-W,c.y}}; uiStroke(p,2,2*W+3*s,uiWo); uiStroke(p,2,2*W,bot?rgb(205,70,48):rgb(34,33,36)); if(bot)uiStroke(p,2,W*.5f,uiYel); else for(int i=-1;i<=1;i+=2)for(int j=-1;j<=1;j+=2)for(int m=0;m<2;m++)uiDisc(c.x+i*(30+m*8)*s,c.y+j*W*.35f,1.2f*s,uiMe); uiXf(f,c,a,1); }
-static void uiGlyph(v2 q,float r,uint32_t c){ int k=gState==GS_SHOP?uiPIcon():gPromptKind=='u'?UI_U:gPromptKind=='t'?UI_TRAM:gPromptKind=='s'?UI_BOTTLE:uiPIcon(); if(gPromptKind=='q'&&gState!=GS_SHOP){ float w=r*.16f; uiLine(q.x-r*.8f,q.y+r*.05f,q.x+r*.8f,q.y+r*.05f,w*1.3f,c);uiLine(q.x-r*.8f,q.y-r*.45f,q.x+r*.8f,q.y-r*.45f,w*1.3f,c);for(int s=-1;s<=1;s+=2)uiLine(q.x+s*r*.55f,q.y-r*.5f,q.x+s*r*.55f,q.y+r*.62f,w,c); return; } uiIcon(k,q.x,q.y,r,c); }
+static void uiActionIcon(v2 c,float r,uint32_t k){
+  float w=r*.17f; bool shop=gState==GS_SHOP;
+  if(!shop&&gPromptKind=='q'){ uiLine(c.x-r*.8f,c.y+r*.05f,c.x+r*.8f,c.y+r*.05f,w*1.3f,k); uiLine(c.x-r*.8f,c.y-r*.45f,c.x+r*.8f,c.y-r*.45f,w*1.3f,k); for(int i=-1;i<=1;i+=2)uiLine(c.x+i*r*.55f,c.y-r*.5f,c.x+i*r*.55f,c.y+r*.62f,w,k); return; }
+  int icon=!strncmp(gPrompt,"Get",3)||!strncmp(gPrompt,"Leave",5)||!strncmp(gPrompt,"Exit",4)||gPromptKind=='e'?UI_DOOR:shop||gPromptKind=='s'?UI_BOTTLE:gPromptKind=='u'?UI_U:gPromptKind=='t'?UI_TRAM:gPromptKind=='b'||gPromptKind=='v'?uiRideIcon():-1;
+  if(icon>=0){ uiIcon(icon,c.x,c.y,r,k); return; }
+  v2 kite[4]={{c.x+r*.25f,c.y-r},{c.x+r*.85f,c.y-r*.25f},{c.x,c.y+r*.45f},{c.x-r*.45f,c.y-r*.4f}}; uiStroke(kite,4,w,k,true); uiLine(kite[0].x,kite[0].y,kite[2].x,kite[2].y,w*.7f,k); v2 tail[4]={kite[2],{c.x-r*.35f,c.y+r*.5f},{c.x-r*.4f,c.y+r*.85f},{c.x-r*.8f,c.y+r*.95f}}; uiStroke(tail,4,w,k);
+}
+static void uiActionDraw(){
+  UiAction a=uiAction(); if(!a.on)return; float s=uiS(),cy=a.box.y+a.box.h*.5f; const UiBtn&b=a.box;
+  uiShadow(b.x,b.y+2*s,b.w,b.h,27*s,14*s,.35f); uiPanel(b.x,b.y,b.w,b.h,27*s,rgba8(247,245,239,244)); uiDisc(b.x+28*s,cy,19*s,mnuAccent); uiActionIcon({b.x+28*s,cy},11*s,mnuOnAccent);
+  menuTextMid(b.x+56*s,cy,17*s,rgb(24,26,34),a.name,0,b.w-74*s,true);
+}
+static void uiPauseDraw(float alpha){
+  float s=uiS(); v2 c=uiPauseC(); int from=uiN; uiShadow(c.x-22*s,c.y-22*s,44*s,44*s,22*s,8*s,.3f); uiDisc(c.x,c.y,22*s,rgba8(17,19,25,170)); for(int k=-1;k<=1;k+=2)uiPanel(c.x+k*5.5f*s-2.2f*s,c.y-8.5f*s,4.4f*s,17*s,2.2f*s,mnuText); uiFade(from,alpha);
+}
 static float uiAirL=0; static void uiStroke2(v2 a,v2 b,float w,uint32_t c){v2 p[2]={a,b};uiStroke(p,2,w,c);}
 static void uiShoe(v2 c,float k,float sq){ float s=uiS()*k; uiStroke2({c.x,c.y+20*s},{c.x,c.y-20*s*sq},27*s,rgb(244,240,230)); uiStroke2({c.x,c.y+20*s},{c.x,c.y-19*s*sq},22*s,rgb(196,58,44)); uiStroke2({c.x,c.y-20*s*sq},{c.x,c.y-23*s*sq},19*s,rgb(244,240,230)); uiStroke2({c.x,c.y+16*s},{c.x,c.y+22*s},13*s,rgb(42,30,30)); for(int i=0;i<4;i++)uiLine(c.x-6*s,c.y+(4-i*6)*s*sq,c.x+6*s,c.y+(2-i*6)*s*sq,2*s,uiCream); }
 static void uiJumpDraw(int vc,bool sk){ float s=uiS(),T=(float)fmod(plNow(),628.3185); v2 J=uiJmpP(); uiJmp.to(uiJmpC,700,uiJmpC>0?44:18); uiJmpUp.to(0,130,13); uiStepS.to(0,260,13); uiAirL+=((uiAirUi?1.f:0.f)-uiAirL)*saturate(uiDt*14); float c=clampf(uiJmp.x,-.25f,1.1f),br=uiJmpC>0?0:.022f*sinf(T*2.1f),up=std::max(0.f,uiJmpUp.x)*62*s,air=uiAirL; bool night=gWorld.night>.02f; int f0=uiN;
   uiGlow(J.x,J.y+8*s,74*s,rgb(8,8,12),.42f); uiDisc(J.x,J.y,46*s*(1+br),uiA(rgb(24,24,30),.38f)); uiRing(J.x,J.y,46*s*(1+br),1.4f*s,uiA(uiCream,.42f+.5f*(uiJmpC>0?1:0)));
   if(c>.01f&&air<.5f){ int n=(int)(saturate(uiJmpC)*14+.5f); uiGlow(J.x,J.y,(60+26*c)*s,rgb(255,200,110),.34f*saturate(c)); for(int i=0;i<14;i++){ float a=-PI*.5f+(i+.12f)*2*PI/14; uiArc(J.x,J.y,(52+3*c)*s,a,a+2*PI/14*.76f,4.2f*s,i<n?(i>11?rgb(255,120,60):uiMix(rgb(255,236,190),rgb(255,190,80),i/12.f)):uiA(uiCream,.16f)); } }
-  if(air<.98f){ int f=uiN; if(vc){ // coil spring between two plates
+  if(air<.98f){ int f=uiN; if(vc){
       float h=(66-34*saturate(c)+(c<0?-c*50:0))*s,w=25*s,y1=J.y+31*s,y0=y1-h; uiPanel(J.x-31*s,y1-2*s,62*s,8*s,4*s,rgb(52,54,60)); const int N=4; float lw=std::min(7*s,(h-6*s)/N*.5f); for(int i=0;i<N;i++){float a=y1-2*s-(h-6*s)*i/N,b=y1-2*s-(h-6*s)*(i+.5f)/N;uiLine(J.x+w,b,J.x-w,y1-2*s-(h-6*s)*(i+1)/N,lw*.8f,rgb(58,61,70));(void)a;} for(int i=0;i<N;i++){float a=y1-2*s-(h-6*s)*i/N,b=y1-2*s-(h-6*s)*(i+.5f)/N;uiLine(J.x-w,a,J.x+w,b,lw,uiMix(rgb(168,172,180),rgb(255,150,70),.6f*saturate(c)));uiLine(J.x-w*.8f,a-lw*.2f,J.x+w*.7f,b-lw*.2f,lw*.24f,rgba8(255,255,255,170));} uiPanel(J.x-33*s,y0-6*s,66*s,10*s,5*s,rgb(206,60,44)); uiPanel(J.x-29*s,y0-5*s,58*s,2.6f*s,1.3f*s,rgba8(255,255,255,110)); }
     else if(sk){ uiBoardDraw(J,-PI*.5f,uiBdF.x*3,.80f); float L=47*s,q=saturate(c); for(int i=f;i<uiN;i++){ float t=clampf((J.y-uiBuf[i].y)/L,-1,1); uiBuf[i].x=J.x+(uiBuf[i].x-J.x)*(1.35f+.42f*c*t); uiBuf[i].y+=t>0?-7*s*c*t:-9*s*c*(-t); if(q>.02f)uiBuf[i].rgba=shade(uiBuf[i].rgba,1+(t>0?.22f:-.42f)*q*fabsf(t)); } }
     else { float q=1-.22f*c; uiShoe({J.x-15*s,J.y+3*s*c},.92f,q); uiShoe({J.x+15*s,J.y+3*s*c},.92f,q); }
@@ -310,11 +770,9 @@ static void uiJumpDraw(int vc,bool sk){ float s=uiS(),T=(float)fmod(plNow(),628.
   if(air>.02f){ int f=uiN; float hit=saturate(1-(float)(plNow()-uiAirT)*2.2f); for(int i=0;i<4;i++){ float a=i*PI*.5f; v2 d{cosf(a),sinf(a)},n{-d.y,d.x}; float on=dot(d,uiLast2)>.7f?hit:0; uiArc(J.x,J.y,(36+7*on)*s,a-.6f,a+.6f,(4.5f+3*on)*s,uiMix(uiA(uiCream,.8f),uiYel,on)); v2 e=J+d*((22+6*on+2*sinf(T*6))*s); v2 p[3]={e-d*(5*s)+n*(6*s),e,e-d*(5*s)-n*(6*s)}; uiStroke(p,3,2.4f*s,uiMix(uiCream,uiYel,on)); } uiFade(f,air); }
   if(!vc){ v2 B=uiStepC(); float z=1+.10f*uiStepS.x; int f=uiN; uiGlow(B.x,B.y+4*s,46*s,rgb(8,8,12),.36f); uiDisc(B.x,B.y,28*s,uiA(rgb(24,24,30),.38f)); uiRing(B.x,B.y,28*s,1.2f*s,uiA(uiCream,.4f)); if(sk){uiShoe({B.x-7.5f*s,B.y},.46f,1);uiShoe({B.x+7.5f*s,B.y},.46f,1);} else uiBoardDraw(B,-PI*.25f,uiBdF.x*3,.44f); uiXf(f,B,.12f*uiStepS.x,z); }
   if(night){float k=1-.3f*gWorld.night;for(int i=f0;i<uiN;i++)uiBuf[i].rgba=shade(uiBuf[i].rgba,k);} }
-static void uiHud(){ float s=uiS(); double now=plNow(); float T=(float)fmod(now,628.3185),R=uiR(); char t[96]; bool shop=gState==GS_SHOP; int vc=gCamMode?0:uiVc(); bool foot=!shop&&!vc&&!trRiding()&&gPl.mode<=MD_SKATE;
+static void uiHud(){ float s=uiS(); double now=plNow(); float R=uiR(),idle=1-smoothstep(4,5.5f,(float)(now-uiTouchT)); char t[96]; bool shop=gState==GS_SHOP; int vc=gCamMode?0:uiVc(); bool foot=!shop&&!vc&&!trRiding()&&gPl.mode<=MD_SKATE;
   if(gCamMode&&!shop){ v2 S=uiShutC(); static UiSp sp; bool d=false; for(int r:uiRole)d|=r==UR_SHUT; sp.to(d?1:0,600,22); uiRing(S.x,S.y,33*s,2.5f*s,uiCream); uiOrb(S.x,S.y,(27-5*sp.x)*s,rgb(255,252,244),rgb(214,206,192)); uiX(uiPauseC()); return; }
-  // the thumb is a drop of light
   static float da=0; static v2 dp{0,0}; bool st=uiStick>=0; da+=((st?1.f:0.f)-da)*saturate(uiDt*(st?18:9)); if(st)dp=uiStickP; if(da>.02f){ v2 o=st?uiStickO:lerp(uiStickO,dp,1-da),d=dp-o; float l=len(d),m=saturate(l/(58*s)); uint32_t w=rgb(255,226,170); for(int i=0;i<9;i++){float k=i/8.f;v2 p=o+d*k;uiGlow(p.x,p.y,lerp(15,34,k*k)*s,w,(.06f+.10f*m)*da);} if(l>4*s){v2 n=v2{-d.y,d.x}*(1/l); uiQ(o+n*(3*s),o-n*(3*s),dp-n*(13*s),dp+n*(13*s),uiA(w,0),uiA(w,(.16f+.2f*m)*da));} uiGlow(dp.x,dp.y,(30+14*m)*s,rgb(255,246,224),(.35f+.4f*m)*da); uiDisc(dp.x,dp.y,(9+3*m)*s,uiA(rgb(255,250,238),(.45f+.4f*m)*da)); }
-  // instruments
   float in=vc?uiSlide.x:0; if(vc){ int f=uiN; v2 H=uiHubC(vc); float a=uiRotS.x,v=fabsf(vehSpeed(gPl.veh))*3.6f,horn=saturate(1-(float)(now-uiHornT)*5); snprintf(t,96,"%d",(int)(v+.5f));
     if(vc==1||vc==5){ uiGlow(H.x,H.y,190*s,rgb(8,8,12),.45f); uiWheelDraw(H,102*s,a,vc==5,horn); float o=uiWt;uiWt=.62f;uiShText(H.x,H.y-76*s,25*s,uiCream,t,1);uiWt=o; }
     else if(vc<4){ int g=uiN; float bw=94*s; uiGlow(H.x,H.y+10*s,150*s,rgb(8,8,12),.4f); v2 b[6]={{H.x-bw,H.y+16*s},{H.x-bw*.72f,H.y+2*s},{H.x-bw*.25f,H.y-5*s},{H.x+bw*.25f,H.y-5*s},{H.x+bw*.72f,H.y+2*s},{H.x+bw,H.y+16*s}}; uiStroke(b,6,10*s,uiMd); uiStroke(b,6,5*s,uiMe); for(int k=0;k<5;k+=4)uiLine(b[k].x,b[k].y,b[k+1].x,b[k+1].y,17*s,vc==2?uiLe:rgb(32,34,38)); for(int k=0;k<5;k+=4)for(int j=1;j<5;j++){v2 p=lerp(b[k],b[k+1],j/5.f);uiLine(p.x,p.y-6*s,p.x,p.y+6*s,1.2f*s,rgba8(0,0,0,120));}
@@ -327,45 +785,41 @@ static void uiHud(){ float s=uiS(); double now=plNow(); float T=(float)fmod(now,
       v2 b{R-338*s,gH-54*s}; float z=uiBrkS.x*.35f; uiLine(b.x+34*s,b.y+14*s,b.x-30*s,b.y+14*s,13*s,uiLd); v2 e{b.x-34*s,b.y-20*s+z*60*s}; uiLine(b.x+28*s,b.y-2*s,e.x,e.y,8*s,uiMd); uiLine(b.x+28*s,b.y-3.5f*s,e.x,e.y-1.5f*s,3*s,uiMe); }
     else { v2 C{R-(vc==4?72:212)*s,gH-112*s}; bool wd=vc==5; uiShadow(C.x-28*s,C.y-88*s,56*s,176*s,16*s,10*s,.4f); uiPanel(C.x-28*s,C.y-88*s,56*s,176*s,16*s,wd?uiWd2:rgb(40,42,46)); uiPanel(C.x-25*s,C.y-85*s,50*s,170*s,14*s,wd?uiWo:rgb(66,69,75)); uiLine(C.x,C.y-66*s,C.x,C.y+66*s,8*s,rgb(16,15,16)); for(int k=-5;k<=5;k++)uiLine(C.x+13*s,C.y+k*13*s,C.x+(k?18:21)*s,C.y+k*13*s,1.4f*s,uiA(uiCream,.6f)); float y=C.y-uiLevS.x*62*s; uiLine(C.x,C.y+(y-C.y)*.6f,C.x,y,9*s,uiMd); uiShadow(C.x-22*s,y-10*s,44*s,20*s,10*s,8*s,.4f); uiOrb(C.x,y,21*s,wd?rgb(214,60,44):uiBr,wd?rgb(110,22,18):uiBd); if(vc==4){float o=uiWt;uiWt=.62f;uiShText(C.x-44*s,gH-46*s,24*s,uiCream,t,2);uiWt=o;} }
     if(gWorld.night>.02f){float k=1-.42f*gWorld.night;for(int i=f;i<uiN;i++)uiBuf[i].rgba=shade(uiBuf[i].rgba,k);}
-    uiXf(f,{0,0},0,1,{0,(1-in)*190*s}); }
-  // pull the handle to get out
-  static float ha=0; bool out=(vc&&fabsf(vehSpeed(gPl.veh))<2.3f)||(trRiding()&&gPrompt[0]); ha+=((out?1.f:0.f)-ha)*saturate(uiDt*6); if(ha>.02f){ int f=uiN; v2 h=uiHandC(); float p=uiHnd.x; uiPanel(h.x-20*s,h.y-32*s,70*s,64*s,14*s,rgb(34,33,36)); uiOrb(h.x+14*s,h.y,17*s,rgb(60,58,60),rgb(16,16,18)); v2 e[3]={{h.x+14*s,h.y},{h.x-(8+12*p)*s,h.y+2*s},{h.x-(22+20*p)*s,h.y+8*s}}; uiStroke(e,3,12*s,uiMd); uiStroke(e,3,6*s,uiMe); uiFade(f,ha); uiXf(f,{0,0},0,1,{(1-ha)*70*s,0}); }
-  // one thing to jump with: press, it winds up; let go, it flies
-  if((foot||(vc&&vc!=4))&&!shop)uiJumpDraw(vc,foot&&gPl.mode==MD_SKATE); 
-  // the thing itself, within reach
-  static float ta=0; static v2 tp{0,0}; ta+=((uiTokOn?1.f:0.f)-ta)*saturate(uiDt*9); if(uiTokOn){ v2 g=uiTok; float d=len(uiFinger-g); if(d<130*s)g+=(uiFinger-g)*(.3f*(1-d/(130*s))); tp=ta<.1f||gShotMode?g:lerp(tp,g,saturate(uiDt*18)); } if(ta>.02f&&!vc){ float k=(1+.05f*sinf(T*2.4f))*(.6f+.4f*ta),r=22*s*k; float ds=len(gPromptPos-gPl.p); int f=uiN; uiGlow(tp.x,tp.y,r*2.3f,rgb(255,214,140),.28f); uiShadow(tp.x-r,tp.y-r,2*r,2*r,r,8*s,.35f); uiOrb(tp.x,tp.y,r,rgb(255,252,244),rgb(226,214,192)); uiGlyph(tp,r*.56f,rgb(30,26,28)); uiXf(f,tp,.09f*sinf(T*3.1f+ds*2),1); uiFade(f,ta); }
-  // the quiet row and the map
-  float ra=1-smoothstep(2.2f,3,(float)(now-uiRowT)); if(ra>.01f&&!shop){ uint32_t c=uiA(uiCream,.95f*ra); float x=gW*.5f,y=34*s; for(int k=-1;k<=1;k++)uiGlow(x+k*72*s,y,34*s,rgb(10,10,14),.5f*ra); v2 m[4]={{x-84*s,y-7*s},{x-76*s,y-10*s},{x-68*s,y-7*s},{x-60*s,y-10*s}}; v2 q[8]; for(int k=0;k<4;k++){q[k]=m[k];q[7-k]={m[k].x,m[k].y+18*s};} uiStroke(q,8,1.6f*s,c,true); uiLine(m[1].x,m[1].y,m[1].x,m[1].y+18*s,1.3f*s,c); uiLine(m[2].x,m[2].y,m[2].x,m[2].y+18*s,1.3f*s,c); uiCamIcon({x,y},11*s,c); uiIcon(UI_PAUSE,x+72*s,y,12*s,c); }
-  if(gFun.map&&!shop&&!gCamMode&&!uiMapOn&&gState==GS_PLAY&&!trRiding()){ uiMapR=43*s; uiMapQ={gInsetL+64*s,60*s}; uiMap(); uiFlush(); }
-  if(!gCamMode&&!uiMapOn){ float x=uiR()-36*s,y=36*s; uiGlow(x,y,30*s,rgb(10,10,14),.45f); for(int k=0;k<3;k++){float Y=y-8*s+k*8*s,X=x+(k==1?-4:5)*s;uiLine(x-11*s,Y,x+11*s,Y,2.f*s,uiA(uiCream,.85f));uiDisc(X,Y,3.6f*s,uiCream);} }   // sliders: straight to the settings
+    uiXf(f,{0,0},0,1,{0,(1-in)*190*s}); uiFade(f,lerp(.4f,1,idle)); }
+  bool sport=spActive()!=SP_NONE;
+  if((foot||(vc&&vc!=4))&&!shop&&!sport&&idle>.01f){ int f=uiN; uiJumpDraw(vc,foot&&gPl.mode==MD_SKATE); uiFade(f,idle); }
+  uiActionDraw();
+  if(gFun.map&&!shop&&!uiMapOn&&gState==GS_PLAY&&!trRiding()){ uiMapR=40*s; uiMapQ=uiMiniC(); int f=uiN; uiMap(); uiFade(f,lerp(.6f,1,idle)); uiFlush(); }
+  uiPauseDraw(lerp(.6f,1,idle));
   static UiSp ms; ms.to(uiMapOn?1:0,260,22); if(ms.x>.03f&&!shop){ uiMapR=130*s*std::max(.05f,ms.x); uiMapQ={gW*.5f,gH*.56f}; uiMap(); }
   for(auto&e:uiFxs){ float q=(float)(now-e.t); if(q<0||q>.55f||e.t==0)continue; float k=1-q/.55f,g=1-k*k; uint32_t c=uiA(rgb(255,238,200),k*.9f); if(e.k==2){v2 a=e.p+e.d*(g*120*s),b=e.p+e.d*(g*g*110*s);uiLine(b.x,b.y,a.x,a.y,(5*k+1)*s,c);uiGlow(a.x,a.y,30*s,rgb(255,230,170),.5f*k);} else {uiRing(e.p.x,e.p.y,(20+g*(e.k?74:44))*s,(4*k+.6f)*s,c);if(e.k)for(int i=0;i<8;i++){float a=i*PI/4+.3f;uiLine(e.p.x+cosf(a)*(30+g*52)*s,e.p.y+sinf(a)*(30+g*52)*s,e.p.x+cosf(a)*(36+g*66)*s,e.p.y+sinf(a)*(36+g*66)*s,2*k*s,c);}} }
-  // tricks: marker pen, then it runs
   static float pt=9; static char ls[64]=""; static float lt=0; static v2 mp; if(gTrick[0]&&(gTrickT>lt+.05f||strncmp(ls,gTrick,63))){pt=0;strncpy(ls,gTrick,63);v2 q;if(uiProj(gPl.p+v3{0,.3f,0},q))mp={clampf(q.x+90*s,gW*.3f,gW*.72f),clampf(q.y-40*s,gH*.3f,gH*.72f)};else mp={gW*.6f,gH*.5f};} lt=gTrickT; pt+=uiDt; if(pt<1.6f&&ls[0]&&!shop){ int f=uiN; float d=saturate((pt-.8f)/.8f),k=1+.35f*expf(-pt*14)*cosf(pt*30); float o=uiWt; uiWt=1.9f; uiText(mp.x,mp.y-13*s,26*s,rgba8(20,16,20,190),ls,1); uiWt=1.35f; uiText(mp.x,mp.y-13*s,26*s,rgb(255,232,120),ls,1); uiWt=o; float w=uiTextW(26*s,ls); for(int i=0;i<7;i++){float x=mp.x-w*.45f+w*.9f*i/6;float l=d*(18+17*((i*37)%5))*s;if(l>1)uiLine(x,mp.y+6*s,x,mp.y+6*s+l,2.2f*s,rgb(255,232,120));} uiXf(f,mp,-.12f,k,{0,d*d*14*s}); uiFade(f,1-d*d); }
-  if(uiGraph)uiGraphDraw(); }
-static v2 uiSignC(int i){ float s=uiS(),L=gInsetL+20*s,W=(uiR()-20*s-L)/6; const float y[6]={.60f,.52f,.64f,.55f,.61f,.53f}; return{L+W*(i+.5f),gH*y[i]}; }
-static void uiMenu(){ float s=uiS(); double now=plNow(); float T=(float)fmod(now,628.3185); uiGrad(0,gH*.45f,gW,gH*.55f,uiA(uiDark,0),uiA(uiDark,.5f)); static const char*nm[6]={"Lustgarten","Alexanderplatz","Kottbusser Tor","Schönhauser Allee","Inselbrücke","Auto explore"}; uiBold(gInsetL+36*s,30*s,30*s,uiCream,"Späti Surfin"); float go=uiGo>=0?saturate((float)(now-uiGoT)/.38f):0;
-  for(int i=0;i<6;i++){ v2 c=uiSignC(i); bool h=uiHot==i; if(h&&fabsf(uiSgn[i].v)<1&&fabsf(uiSgn[i].x)<.1f){uiSgn[i].v=6;plHaptic(HP_TICK);} uiSgn[i].to(h?.05f:0,120,4); float a=uiSgn[i].x+.008f*sinf(T*1.1f+i*1.7f),w=std::min(172*s,(uiR()-gInsetL-40*s)/6-8*s),H=46*s; uiQ({c.x-5*s,c.y-40*s},{c.x+5*s,c.y-40*s},{c.x+5*s,(float)gH},{c.x-5*s,(float)gH},rgb(128,132,136),rgb(52,54,58)); uiRect(c.x-2.5f*s,c.y-40*s,1.6f*s,gH-c.y+40*s,rgba8(255,255,255,70)); uiOrb(c.x,c.y-41*s,7*s,uiMe,uiMd);
-    int f=uiN; uiShadow(c.x-w*.5f,c.y-H*.5f,w,H,5*s,10*s,.4f); uiPanel(c.x-w*.5f,c.y-H*.5f,w,H,5*s,rgb(26,26,28)); uiPanel(c.x-w*.5f+1.5f*s,c.y-H*.5f+1.5f*s,w-3*s,H-3*s,4*s,rgb(240,240,234)); uiPanel(c.x-w*.5f+4*s,c.y-H*.5f+4*s,w-8*s,H-8*s,3*s,rgb(26,26,28)); uiPanel(c.x-w*.5f+5.5f*s,c.y-H*.5f+5.5f*s,w-11*s,H-11*s,2.5f*s,i==5?rgb(255,212,64):rgb(246,246,240)); uiGrad(c.x-w*.5f+7*s,c.y-H*.5f+6*s,w-14*s,H*.36f,rgba8(255,255,255,150),rgba8(255,255,255,0)); float o=uiWt;uiWt=1.5f;uiFit(c.x,c.y-9*s,18*s,rgb(20,20,22),nm[i],1,w-26*s);uiWt=o; for(int k=-1;k<=1;k+=2)uiOrb(c.x,c.y+k*17.5f*s,1.8f*s,uiMe,uiMd); uiXf(f,{c.x,c.y-30*s},a,1+(uiGo==i?go*go*2.2f:0)); } if(go>0)uiRect(0,0,gW,gH,rgba8(255,246,230,(int)(150*go*go))); }
-// the playful settings: enamel tiles that flip like light switches
-extern int mnArea; static void uiSettings(){ float s=uiS(); uiRect(0,0,gW,gH,uiA(uiDark,.62f)); uiBold(gInsetL+42*s,16*s,25*s,uiCream,"Settings"); uiShText(uiR()-42*s,24*s,13*s,uiA(uiCream,.75f),"Tap a street sign to go there",2); static UiSp sp[12]; static const char*const T[11][2]={{"Map","Always on screen"},{"Haptics","Feel every touch"},{RD_MAXH>1080?"Light mode":"Smooth",RD_MAXH>1080?"Less detail, less power":"120 fps, softer picture"},{"Moon gravity","Jump over a bus"},{"Big head","You, but more"},{"Mate turbo","Everything faster"},{"Street party","Everybody dances"},{"Golden hour","The sun stays"},{"Time-lapse","A day in 5 minutes"},{"Super 8","Like an old film"},{"Sparklers","Sparks on every trick"}};
-  static const uint32_t K[11]={rgb(38,110,180),rgb(200,80,130),rgb(40,150,120),rgb(90,90,170),rgb(225,120,50),rgb(230,175,40),rgb(190,60,70),rgb(236,150,60),rgb(70,130,190),rgb(150,110,70),rgb(240,196,80)}; const uint8_t*f=(const uint8_t*)&gFun;
-  static const char*const PN[6]={"Lustgarten","Alexanderplatz","Kottbusser Tor","Schönhauser Allee","Inselbrücke","Auto explore"};
-  for(int i=0;i<uiBn;i++)if(uiB[i].id<6){ UiBtn&b=uiB[i]; int k=b.id; bool here=mnArea==k; float cx=b.x+b.w*.5f,cy=b.y+b.h*.5f,H=44*s; if(uiHot==k&&fabsf(uiSgn[k].v)<1&&fabsf(uiSgn[k].x)<.05f){uiSgn[k].v=5;plHaptic(HP_TICK);} uiSgn[k].to(0,160,5); int f0=uiN; uiShadow(b.x,cy-H*.5f,b.w,H,5*s,9*s,.4f); uiPanel(b.x,cy-H*.5f,b.w,H,5*s,here?rgb(255,206,60):rgb(240,240,234)); uiPanel(b.x+2*s,cy-H*.5f+2*s,b.w-4*s,H-4*s,4*s,rgb(26,26,28)); uiPanel(b.x+3.6f*s,cy-H*.5f+3.6f*s,b.w-7.2f*s,H-7.2f*s,3*s,k==5?rgb(255,212,64):here?rgb(255,240,190):rgb(246,246,240)); float o=uiWt;uiWt=1.5f; uiFit(cx,cy-9*s,18*s,rgb(20,20,22),PN[k],1,b.w-24*s); uiWt=o; uiXf(f0,{cx,cy-24*s},uiSgn[k].x,uiGo==k?1.08f:1); }
-  for(int i=0;i<uiBn;i++){ UiBtn&b=uiB[i]; int k=b.id-60; if(b.id<6)continue; bool back=b.id==72,on=!back&&f[uiFk[k]]; UiSp&q=sp[back?11:k]; q.to((on||back?1.f:0.f)+(uiHot==b.id?.35f:0),300,13); float p=q.x,cx=b.x+b.w*.5f,cy=b.y+b.h*.5f; int f0=uiN; uint32_t c=back?rgb(240,236,224):on?K[k]:rgb(52,52,58);
-    uiShadow(b.x,b.y,b.w,b.h,14*s,14*s,.35f); uiPanel(b.x,b.y,b.w,b.h,14*s,c); uiGrad(b.x+6*s,b.y+4*s,b.w-12*s,b.h*.4f,rgba8(255,255,255,on||back?60:22),rgba8(255,255,255,0)); if(back){ uiBold(cx,cy-13*s,24*s,uiDark,"Play",1); }
-    else { uiShText(b.x+16*s,b.y+15*s,17*s,uiCream,T[k][0],0,true); uiShText(b.x+16*s,b.y+40*s,12*s,uiA(uiCream,.8f),T[k][1]); float x=b.x+b.w-34*s,y=b.y+24*s,t=clampf(p,-.1f,1.1f); uiPanel(x-19*s,y-11*s,38*s,22*s,11*s,rgba8(0,0,0,on?70:110)); uiOrb(x-8*s+16*s*t,y,10*s,rgb(255,252,244),rgb(196,188,172)); if(on)for(int e=0;e<3;e++){float a=(float)fmod(plNow(),100)*1.7f+e*2.1f+k;uiGlow(b.x+b.w*.45f+cosf(a)*b.w*.3f,cy+sinf(a*1.3f)*b.h*.25f,9*s,rgb(255,255,255),.16f);} }
-    uiXf(f0,{cx,cy},sinf(p*PI)*.018f,1+.03f*(p-(on||back?1.f:0.f)),{0,0}); } }
-static void uiPause(){ float s=uiS(); if(uiSet){uiSettings();return;} uiRect(0,0,gW,gH,uiA(uiDark,.32f)); uiGlow(gW*.5f,gH*.62f,gW*.42f,rgb(255,190,110),.16f); float y=gH*.62f,x0=gInsetL+20*s,x1=uiR()-20*s; uiShadow(x0+4*s,y+26*s,x1-x0-8*s,43*s,10*s,24*s,.5f); uiQ({x0+22*s,y-20*s},{x1-22*s,y-20*s},{x1,y+58*s},{x0,y+58*s},rgb(196,140,84),rgb(128,80,44)); uiRect(x0,y+58*s,x1-x0,13*s,rgb(82,48,26)); for(int k=1;k<6;k++){float t=k/6.f;uiLine(x0+22*s*(1-t),y-20*s+78*s*t,x1-22*s*(1-t),y-20*s+78*s*t+2*s,1*s,rgba8(80,44,20,70));}
-  for(int i=0;i<uiBn;i++){ UiBtn&b=uiB[i]; bool h=uiHot==b.id; if(h&&uiObj[i].x<.05f&&uiObj[i].v<1)plHaptic(HP_TICK); uiObj[i].to(h?1:0,420,15); float cx=b.x+b.w*.5f,p=uiObj[i].x; int f=uiN; uiGlow(cx,y+30*s,46*s,rgb(30,14,6),.4f); v2 c{cx,y};
-    switch(b.id){ case 10:{ uiPanel(c.x-34*s,c.y+20*s,68*s,9*s,4*s,uiLd); v2 a=c+v2{0,18*s}; for(int k=0;k<24;k++){float u=PI+k*PI/24,v=u+PI/24;UiV*q=uiRes(3);q[0]={a.x-9*s,a.y-20*s,0,0,rgb(255,244,206)};q[1]={a.x+cosf(u)*30*s,a.y+sinf(u)*30*s,0,0,uiBd};q[2]={a.x+cosf(v)*30*s,a.y+sinf(v)*30*s,0,0,uiBd};} uiQ({a.x-30*s,a.y},{a.x+30*s,a.y},{a.x+32*s,a.y+4*s},{a.x-32*s,a.y+4*s},uiBr,uiBd); uiLine(c.x,a.y-30*s,c.x,a.y-38*s+5*p*s,4*s,uiMd); uiOrb(c.x,a.y-40*s+6*p*s,6*s,uiBr,uiBd); break; }
-      case 11:{ uiLine(c.x,c.y+30*s,c.x,c.y-34*s,5*s,uiMd); uiPanel(c.x-36*s,c.y-30*s,72*s,24*s,3*s,rgb(26,26,28)); uiPanel(c.x-34*s,c.y-28*s,68*s,20*s,2*s,rgb(246,246,240)); float o=uiWt;uiWt=1.4f;uiText(c.x,c.y-23*s,10.5f*s,uiDark,"Places",1);uiWt=o; break; }
-      case 15:{ uiLine(c.x,c.y-44*s,c.x,c.y+36*s,18*s,uiLe); uiOrb(c.x,c.y,27*s,uiBr,uiBd); uiDisc(c.x,c.y,22*s,rgb(248,242,226)); for(int k=0;k<12;k++){float a=k*PI/6;uiLine(c.x+cosf(a)*17*s,c.y+sinf(a)*17*s,c.x+cosf(a)*20*s,c.y+sinf(a)*20*s,1.4f*s,uiDark);} float a=gWorld.hour*PI/6-PI*.5f,m=(gWorld.hour-floorf(gWorld.hour))*2*PI-PI*.5f; uiLine(c.x,c.y,c.x+cosf(a)*10*s,c.y+sinf(a)*10*s,2.6f*s,uiDark); uiLine(c.x,c.y,c.x+cosf(m)*16*s,c.y+sinf(m)*16*s,1.6f*s,uiDark); break; }
-      case 16: uiPanel(c.x-32*s,c.y-20*s,64*s,46*s,8*s,rgb(232,226,212)); uiPanel(c.x-32*s,c.y+4*s,64*s,8*s,1*s,rgb(214,80,50)); uiPanel(c.x+12*s,c.y-15*s,14*s,10*s,2*s,rgb(60,60,66)); uiOrb(c.x-4*s,c.y+4*s,15*s,rgb(92,104,130),rgb(16,17,22)); uiRing(c.x-4*s,c.y+4*s,15*s,3*s,rgb(44,44,48)); uiDisc(c.x-8*s,c.y,3*s,rgba8(255,255,255,190)); break;
-      case 12:{ uiOrb(c.x,c.y+2*s,27*s,rgb(120,112,106),rgb(30,28,30)); float a=gSound?-.6f:PI*.75f; uiLine(c.x+cosf(a)*10*s,c.y+2*s+sinf(a)*10*s,c.x+cosf(a)*21*s,c.y+2*s+sinf(a)*21*s,3.4f*s,uiCream); for(int k=0;k<9;k++){float u=PI*.75f+k*PI*1.5f/8;uiDisc(c.x+cosf(u)*34*s,c.y+2*s+sinf(u)*34*s,1.9f*s,gSound&&k<7?rgb(255,176,74):rgba8(40,24,14,180));} break; }
-      case 13: uiOrb(c.x,c.y+4*s,23*s,rgb(80,84,92),rgb(18,18,22)); uiOrb(c.x,c.y+4*s,16*s,rgb(150,190,230),rgb(30,34,66)); uiDisc(c.x-5*s,c.y-2*s,3.4f*s,rgba8(255,255,255,220)); for(int k=0;k<3;k++)uiDisc(c.x+(k-1)*10*s,c.y+36*s,2.6f*s,k==gGfxMode?rgb(255,176,74):rgba8(40,24,14,160)); break;
-      default:{ uiPanel(c.x-19*s,c.y-38*s,38*s,72*s,1*s,rgb(250,248,240)); for(int k=0;k<8;k++)uiLine(c.x-13*s,c.y-30*s+k*7*s,c.x+(k%3==2?1:12)*s,c.y-30*s+k*7*s,1.2f*s,rgb(120,114,108)); uiBold(c.x,c.y+22*s,8*s,uiDark,"CREDITS",1); uiXf(f,c,.12f,1); break; } }
-    uiXf(f,{cx,y+30*s},.05f*p*(i&1?1.f:-1.f),1+.12f*p,{0,-7*s*p}); } }
-void uiDraw(){ if(gW<=0||gH<=0)return; if(!uiFontOk)uiFontInit(); uiN=0; if(gShotMode){ static const char*dm=getenv("UIDEMO"); if(dm&&*dm=='d'&&gState!=GS_WORLD){gState=GS_WORLD;uiWorldSync();} if(dm&&*dm=='p')gState=GS_PAUSE; if(dm&&*dm=='s'){gState=GS_PAUSE;uiSet=true;gFun.moon=gFun.film=1;} if(dm&&*dm=='c')gCamMode=true; if(dm&&*dm=='t'){strcpy(gPrompt,"Take Lime bike");gPromptKind='b';gPromptPos=gPl.p+yawFwd(gPl.yaw)*3.f+yawRight(gPl.yaw)*2.f+v3{0,1,0};uiTok=uiTokPos(uiTokOn);} if(dm&&*dm=='k'){uiCr=true;uiCrA=.7f;uiCrP={gW*.75f,gH*.55f};uiStick=0;uiStickO={gW*.15f,gH*.7f};uiStickP={gW*.18f,gH*.6f};strcpy(gTrick,"Kickflip");uiRowT=plNow();} if(dm&&*dm=='b'&&uiVc()!=2&&gState==GS_PLAY){int v=vehSpawn(VK_BICYCLE,gPl.p+yawFwd(gPl.yaw)*2.f,gPl.yaw);if(v>=0){vehEnter(v);gPl.veh=v;gPl.mode=MD_VEHICLE;}} if(uiVc())uiSlide.x=1; if(dm&&*dm=='b'){uiAirUi=false;uiAirL=0;} if(dm&&*dm=='j'){uiJmpC=.8f;uiJmp.x=.8f;} if(dm&&*dm=='a'){uiAirUi=true;uiAirL=1;uiAirT=plNow();uiLast2={1,0};} if(dm&&*dm=='f'){gPl.mode=MD_FOOT;} if(dm&&*dm=='g'){uiGasS.x=.9f;uiRotS.x=.5f;uiRadT=plNow();gRadio=2;} } if(gState!=GS_PLAY&&gState!=GS_SHOP)uiLayout();
-  switch(gState){ case GS_MENU:uiMenu();break; case GS_PAUSE:uiPause();break; case GS_CREDITS:uiCredits();break; case GS_LOAD:uiLoad();break; case GS_WORLD:uiWorldUi();break; case GS_ALBUM:uiX(uiPauseC());break; default:uiHud(); } uiFlush(); }
-
+  if(sport&&!shop){ uiFlush(); spUi(); } }
+extern int mnNextArea;
+static bool uiLoadPlace(){
+  const int place=mnNextArea>=0?mnNextArea:mnArea;
+  if(place==PL_ALEX||place==PL_KOTTI||place<0||place>=PL_COUNT)return false;
+  const float s=uiS(),left=gInsetL+90*s,right=uiR()-90*s,y=gH*.56f;
+  uiBack(1);
+  uiBold(left,y-64*s,34*s,uiCream,mnuPlaces[place]);
+  uiLine(left,y,right,y,5*s,uiA(uiCream,.16f));
+  if(gLoad>.001f)uiLine(left,y,lerp(left,right,saturate(gLoad)),y,5*s,uiYel);
+  return true;
+}
+static void uiLoad(){ if(uiLoadPlace())return; float s=uiS(); uiBack(1); static const char*st[]={"Gesundbrunnen","Voltastr.","Bernauer Str.","Rosenthaler Platz","Weinmeisterstr.","Alexanderplatz","Jannowitzbrücke","Heinrich-Heine-Str.","Moritzplatz","Kottbusser Tor","Schönleinstr.","Hermannplatz"}; const int n=12;
+  float L=gInsetL+90*s,R=uiR()-90*s,y=gH*.56f,p=saturate(gLoad); uiIcon(UI_U,L-6*s,gH*.2f,20*s,uiCream); uiBold(L+28*s,gH*.2f-14*s,28*s,uiCream,"U8"); uiText(L+82*s,gH*.2f-8*s,16*s,uiA(uiCream,.7f),"Zurückbleiben, bitte.");
+  uiLine(L,y,R,y,5*s,uiA(uiCream,.16f)); if(p>.001f)uiLine(L,y,L+(R-L)*p,y,5*s,rgb(62,112,190));
+  for(int i=0;i<n;i++){ float t=(float)i/(n-1),x=L+(R-L)*t; bool on=p>=t-.001f; uiDisc(x,y,6*s,on?uiCream:rgb(90,84,92)); uiDisc(x,y,3.6f*s,on?rgb(62,112,190):rgb(34,32,38)); float yy=i&1?y+18*s+(i&2?17*s:0):y-30*s-(i&2?17*s:0); uiText(x,yy,12*s,uiA(uiCream,on?.95f:.4f),st[i],1); }
+  float x=L+(R-L)*p; uiPanel(x-24*s,y-8*s,48*s,16*s,5*s,uiYel); for(int k=0;k<4;k++)uiPanel(x-20*s+k*10.5f*s,y-5*s,8.5f*s,6*s,1.5f*s,uiInk); }
+static void uiShotScene(){
+  const char*name=getenv("UIDEMO"); if(!name)return;
+  for(int k=0;k<MS_COUNT;k++)if(!strcasecmp(name,mnuSections[k])){ gMenu.base=GS_PAUSE; gMenu.section=k; gState=menuState(); }
+  if(const char*tab=getenv("UITAB"))gMenu.page=gMenu.lookTab=atoi(tab);
+  if(!strcmp(name,"action")){ strcpy(gPrompt,"Take Lime bike"); gPromptKind='b'; }
+}
+void uiDraw(){
+  if(gW<=0||gH<=0)return; uiN=0; if(!uiFontOk)uiFontInit(); if(gShotMode)uiShotScene();
+  if(uiLive(gState)&&gMenu.open>0){ gMenu.open=std::max(0.f,gMenu.open-uiDt/.18f); gRdBlur=.92f*gMenu.open; }
+  if(menuShown(gState))menuDraw(); else if(gState==GS_LOAD)uiLoad(); else if(gState==GS_ALBUM)uiX(uiPauseC()); else uiHud();
+  uiFlush();
+}

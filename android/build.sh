@@ -11,7 +11,7 @@ fi
 SDK=$HOME/Library/Android/sdk; NDK=$SDK/ndk/30.0.16248370; BT=$SDK/build-tools/36.0.0
 export JAVA_HOME=/opt/homebrew/opt/openjdk@26/libexec/openjdk.jdk/Contents/Home
 OPT=${OPT:--O3 -flto}
-$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android31-clang++ -std=c++20 $OPT -ffast-math -march=armv8.2-a \
+$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android31-clang++ -std=c++20 $OPT -march=armv8.2-a \
   -fno-exceptions -fno-rtti -fvisibility=hidden -shared -fPIC -static-libstdc++ -Wl,--gc-sections -Wl,-z,max-page-size=16384 -s spatistories.cpp \
   -o build/lib/arm64-v8a/libspati.so -landroid -lnativewindow -lEGL -lGLESv3 -laaudio -llog
 rm -f build/u.apk build/a.apk

@@ -1,12 +1,10 @@
-// ---- 59_models (M): vehicle bodies lofted from smooth curves. Front is -z, right is +x, y = 0 is the road. ----
-struct MdCar{ float L,W,wb,rw,tw; float yb; float a,n; float kf,kr;   // half length, half width, wheelbase, wheel r/w, sill height, corner length, corner power, nose/tail lean
-  v2 sh[7]; int ns; float crown,rs;                                    // shoulder height over z, bonnet crown, shoulder radius
+struct MdCar{ float L,W,wb,rw,tw; float yb; float a,n; float kf,kr;
+  v2 sh[7]; int ns; float crown,rs;
   float zA,zB,zC,zD,roof,wBelt,wRoof,bow; float fB,fC; int style; float ax3; };
 static inline float mdSq(float x){return x*x;}
 static const uint32_t MD_K=rgb(20,20,22),MD_W=0xffffffff,MD_P=rgb(34,35,37);
 struct MdB{ Mesh&m; float S; int lod; v3 O{0,0,0};
   uint32_t v(v3 p,v3 n,uint8_t mat,uint32_t c){ return m.vert((p+O)*S,n,mat,c,{fabsf(p.x+p.z)+.01f,fabsf(p.y)+.01f},255,mat==M_CARPAINT&&c==MD_W?2:0); }
-  // smooth grid nu x nv; per cell material by function (mat 255 = leave out). Mirrored: outward winding chosen by sgn
   template<class F> void grid(const std::vector<v3>&p,int nu,int nv,float sgn,F mat){ std::vector<v3> n(p.size(),v3{0,0,0});
     auto at=[&](int i,int j){return i*nv+j;};
     for(int i=0;i+1<nu;i++)for(int j=0;j+1<nv;j++){ v3 a=p[at(i,j)],b=p[at(i+1,j)],c=p[at(i+1,j+1)],d=p[at(i,j+1)]; v3 q=cross(c-a,d-b)*sgn; n[at(i,j)]+=q;n[at(i+1,j)]+=q;n[at(i+1,j+1)]+=q;n[at(i,j+1)]+=q; }
@@ -20,30 +18,27 @@ struct MdB{ Mesh&m; float S; int lod; v3 O{0,0,0};
   void blob(v3 c,v3 h,float pw,uint8_t mat,uint32_t col,int nu=10,int nv=7){ std::vector<v3> p; auto f=[&](float s){return (s<0?-1.f:1.f)*powf(fabsf(s),pw);};
     for(int i=0;i<=nu;i++)for(int j=0;j<nv;j++){float a=2*PI*i/nu,b=-PI*.5f+PI*j/(nv-1);p.push_back(c+v3{h.x*f(cosf(b))*f(cosf(a)),h.y*f(sinf(b)),-h.z*f(cosf(b))*f(sinf(a))});} 
     size_t b0=m.v.size(); grid(p,nu+1,nv,1,[&](int,int,uint32_t&k){k=col;return mat;}); for(size_t k=b0;k<m.v.size();k++){auto&q=m.v[k].a;v3 d{(q.x/(64*S)-c.x-O.x)/h.x,(q.y/(64*S)-c.y-O.y)/h.y,(q.z/(64*S)-c.z-O.z)/h.z};v3 n=norm(v3{d.x/h.x,d.y/h.y,d.z/h.z});q.nx=(int8_t)(n.x*127);q.ny=(int8_t)(n.y*127);q.nz=(int8_t)(n.z*127);} }
-  // revolve about x: profile (radius, x)
   void rx(v3 c,const v2*p,int n,int seg,uint8_t mat,uint32_t col){ for(int j=0;j+1<n;j++){v2 A=p[j],B=p[j+1];v2 d=norm(v2{B.y-A.y,A.x-B.x});uint32_t k=(uint32_t)m.v.size();
       for(int s=0;s<=seg;s++){float t=2*PI*s/seg,cs=cosf(t),sn=sinf(t);v3 q{d.y,cs*d.x,sn*d.x};v(c+v3{A.y,cs*A.x,sn*A.x},q,mat,col);v(c+v3{B.y,cs*B.x,sn*B.x},q,mat,col);}
       for(int s=0;s<seg;s++){uint32_t q=k+s*2;m.tri(q,q+2,q+3);m.tri(q,q+3,q+1);} } }
 };
 static float mdCrv(const v2*p,int n,float x){ if(x<=p[0].x)return p[0].y; for(int i=0;i+1<n;i++)if(x<=p[i+1].x){ float h=p[i+1].x-p[i].x,t=(x-p[i].x)/h; auto sl=[&](int k){return k<=0||k>=n-1?0.f:(p[k+1].y-p[k-1].y)/(p[k+1].x-p[k-1].x);}; float t2=t*t,t3=t2*t; return (2*t3-3*t2+1)*p[i].y+(t3-2*t2+t)*h*sl(i)+(3*t2-2*t3)*p[i+1].y+(t3-t2)*h*sl(i+1); } return p[n-1].y; }
 static float mdSh(const MdCar&c,float z){return mdCrv(c.sh,c.ns,z);}
-// outer skin: z0 = station along the car, y = height, r = extra inward rounding -> x,z
-static v3 mdSkin(const MdCar&c,float z0,float y,float r=0){ float az=fabsf(z0),q=saturate((az-(c.L-c.a))/c.a); float w=q>.9998f?0:c.W*powf(std::max(0.f,1-powf(q,c.n)),1/c.n)*(1-.035f*powf(az/c.L,3)); float ys=mdSh(c,z0),s=saturate((y-c.yb)/(ys-c.yb));
-  float bx=c.style==1?.3f:1.f; float d=.05f*mdSq(std::max(0.f,1-s/.28f))+.05f*bx*mdSq(std::max(0.f,s-.62f)/.38f)+.011f*bx*expf(-mdSq((s-.40f)/.13f));
+static v3 mdSkin(const MdCar&c,float z0,float y,float r=0){ float az=fabsf(z0),q=saturate((az-(c.L-c.a))/c.a); float w=q>.9998f?0:c.W*powf(std::max(0.f,1-powf(std::max(0.f,q),c.n)),1/c.n)*(1-.035f*powf(az/c.L,3)); float ys=mdSh(c,z0),s=saturate((y-c.yb)/(ys-c.yb));
+  float bx=c.style==1?.3f:1.f; float d=.05f*mdSq(std::max(0.f,1-s/.28f))+.05f*bx*mdSq(std::max(0.f,s-.62f)/.38f)+.019f*bx*expf(-mdSq((s-.52f)/.13f))-.010f*bx*expf(-mdSq((s-.74f)/.055f));
   float k=z0<0?c.kf:c.kr; float e=k*powf(std::max(0.f,s-.34f)/.66f,1.7f)+.05f*mdSq(std::max(0.f,1-s/.25f))+r; if(z0>0&&c.style!=1)e+=.035f*smoothstep(.52f,.6f,s);
   float x=std::max(0.f,w-(d+r)*(w/c.W)); return {x,y,z0-(z0<0?-1.f:1.f)*e*q*q}; }
 static float mdPhi(const MdCar&c,float ph,float sg){return sg*(c.L-c.a+c.a*powf(std::max(0.f,cosf(ph)),2/c.n));}
 template<class A,class B> static void mdPatch(MdB&b,const MdCar&c,float sg,float p0,float p1,int nu,A lo,B hi,int nv,float off,uint8_t mat,uint32_t col,bool both=true){ for(int k=1;k>=(both?-1:1);k-=2){ std::vector<v3> p; for(int i=0;i<=nu;i++)for(int j=0;j<=nv;j++){ float t=(float)i/nu,ph=lerp(p0,p1,t),z0=mdPhi(c,ph,sg),y=lerp(lo(t),hi(t),(float)j/nv); v3 q=mdSkin(c,z0,y); v3 o=norm(v3{sinf(ph)*sinf(ph),0,sg*(cosf(ph)+.05f)}); q+=o*off; q.x*=k; p.push_back(q);} b.grid(p,nu+1,nv+1,(sg<0?-1.f:1.f)*k,[&](int,int,uint32_t&cc){cc=col;return mat;}); } }
 static void mdSide(MdB&b,const MdCar&c,float z0,float z1,float y0,float y1,int nu,int nv,float off,uint8_t mat,uint32_t col){ for(int k=1;k>=-1;k-=2){ std::vector<v3> p; for(int i=0;i<=nu;i++)for(int j=0;j<=nv;j++){v3 q=mdSkin(c,lerp(z0,z1,(float)i/nu),lerp(y0,y1,(float)j/nv));q.x=(q.x+off)*k;p.push_back(q);} b.grid(p,nu+1,nv+1,-(float)k,[&](int,int,uint32_t&cc){cc=col;return mat;}); } }
 static bool mdSpec(int kind,int var,MdCar&c){ switch(kind){
-  case VK_COMPACT: if(var==3)c={2.02f,.88f,2.58f,.315f,.205f,.2f,.62f,2.7f,.16f,.06f,{{-2.02f,.80f},{-1.7f,.90f},{-1.15f,.985f},{0,1.0f},{1.5f,1.02f},{2.02f,1.0f}},6,.05f,.07f,-1.38f,-.5f,1.3f,1.86f,1.55f,.92f,.70f,.2f,.46f,.80f,0,0};   // electric city car
+  case VK_COMPACT: if(var==3)c={2.02f,.88f,2.58f,.315f,.205f,.2f,.62f,2.7f,.16f,.06f,{{-2.02f,.80f},{-1.7f,.90f},{-1.15f,.985f},{0,1.0f},{1.5f,1.02f},{2.02f,1.0f}},6,.05f,.07f,-1.38f,-.5f,1.3f,1.86f,1.55f,.92f,.70f,.2f,.46f,.80f,0,0};
     else c={2.02f,.88f,2.58f,.315f,.205f,.2f,.58f,2.9f,.17f,.08f,{{-2.02f,.76f},{-1.75f,.86f},{-1.15f,.945f},{0,.965f},{1.5f,.99f},{2.02f,.97f}},6,.045f,.06f,-1.2f,-.36f,1.3f,1.88f,1.46f,.91f,.69f,.2f,.45f,.79f,0,0}; return true;
-  case VK_SALOON: case VK_TAXI: c={2.38f,.92f,2.85f,.335f,.225f,.19f,.62f,2.8f,.19f,.12f,{{-2.38f,.70f},{-2.1f,.81f},{-1.2f,.925f},{0,.945f},{1.4f,.97f},{2.05f,.985f},{2.38f,.93f}},7,.045f,.06f,-1.16f,-.36f,.98f,1.78f,1.475f,.90f,.68f,.21f,.44f,.80f,0,0}; if(var==2){c.zC=1.72f;c.zD=2.22f;c.fB=.38f;c.fC=.9f;} return true;
+  case VK_SALOON: case VK_TAXI: c={2.38f,.92f,2.85f,.335f,.225f,.19f,.62f,2.8f,.19f,.12f,{{-2.38f,.75f},{-2.1f,.86f},{-1.2f,.95f},{0,.965f},{1.4f,.995f},{2.05f,1.01f},{2.38f,.965f}},7,.045f,.05f,-1.18f,-.34f,.86f,1.96f,1.475f,.90f,.69f,.21f,.42f,.80f,0,0}; if(var==2){c.zC=1.72f;c.zD=2.22f;c.fB=.38f;c.fC=.9f;} return true;
   case VK_SUV: c={2.3f,.96f,2.75f,.375f,.25f,.27f,.55f,3.2f,.13f,.07f,{{-2.3f,.96f},{-2.05f,1.04f},{-1.2f,1.11f},{0,1.12f},{1.6f,1.14f},{2.3f,1.12f}},6,.05f,.07f,-1.2f,-.45f,1.6f,2.12f,1.70f,.92f,.72f,.19f,.43f,.78f,0,0}; return true;
   case VK_VAN: c={2.75f,1.f,3.4f,.35f,.22f,.26f,.5f,3.4f,.16f,.03f,{{-2.75f,.98f},{-2.5f,1.10f},{-2.f,1.24f},{0,1.26f},{2.75f,1.26f}},5,.03f,.03f,-2.22f,-1.45f,2.6f,2.68f,2.4f,.985f,.89f,.16f,.30f,.31f,1,0}; return true;
   case VK_TRABANT: c={1.78f,.75f,2.02f,.27f,.15f,.25f,.34f,3.6f,.03f,.02f,{{-1.78f,.84f},{-1.55f,.885f},{-.8f,.93f},{.6f,.94f},{1.4f,.945f},{1.78f,.93f}},6,.035f,.045f,-.86f,-.5f,.72f,1.12f,1.43f,.90f,.74f,.1f,.53f,.9f,2,0}; return true;
   case VK_BUS: c={6.6f,1.27f,6.f,.48f,.28f,.28f,.42f,3.2f,.05f,.03f,{{-6.6f,1.12f},{0,1.12f},{6.6f,1.12f}},3,.01f,.02f,-6.55f,-6.4f,6.5f,6.55f,4.06f,.985f,.97f,.14f,.3f,.9f,1,1.35f}; return true; } return false; }
-// two-wheelers: smooth volumes; same contact points and grips as the riders expect
 static bool mdTwo(int kind,int lod,Mesh&m,float S){ if(kind!=VK_VESPA&&kind!=VK_MOTORBIKE)return false; MdB b{m,S,lod}; const uint32_t ch=rgb(200,200,205),W=MD_W; const uint8_t P=M_CARPAINT; int u=lod==0?18:lod==1?8:5,v=lod==0?11:lod==1?5:3,ts=lod==0?8:lod==1?5:3; float z0=kind==VK_VESPA?-.625f:-.71f,z1=-z0;
   auto pth=[&](std::initializer_list<v3> q,float r,uint8_t mt,uint32_t c){const v3*a=q.begin();for(size_t i=0;i+1<q.size();i++){b.t(a[i],a[i+1],r,mt,c,ts);if(!lod&&i)b.blob(a[i],{r,r,r},1,mt,c,6,5);}};
   if(kind==VK_VESPA){ b.blob({0,.56f,z1-.08f},{.17f,.2f,.42f},.8f,P,W,u,v); for(int k=-1;k<=1;k+=2){b.blob({k*.15f,.47f,z1-.04f},{.085f,.155f,.29f},.85f,P,W,u,v);if(!lod)for(int i=0;i<4;i++)b.bx({k*.233f,.45f+i*.022f,z1-.06f},{.004f,.004f,.07f},M_FLAT,MD_K);}
@@ -61,9 +56,9 @@ static bool mdTwoWheel(int kind,int lod,Mesh&m,float S){ MdB b{m,S,lod}; bool vp
   if(vp){v2 q[8]={{0,-h*1.1f},{rr*.4f,-h*.9f},{rr*.6f,-h*.3f},{rr,-h*.8f},{rr,h*.8f},{rr*.6f,h*.3f},{rr*.4f,h*.9f},{0,h*1.1f}};b.rx({0,0,0},q,8,seg,M_CHROME,al);return true;}
   v2 q[2]={{rr*.93f,h*.6f},{rr*.93f,-h*.6f}};b.rx({0,0,0},q,2,seg,M_CHROME,al); for(int k=0;k<6;k++){float a=2*PI*k/6;b.t({0,0,0},{0,cosf(a+.12f)*rr*.95f,sinf(a+.12f)*rr*.95f},.014f,M_CHROME,al,lod?3:6);} for(int k=-1;k<=1;k+=2){v2 d[4]={{rr*.42f,k*h*.9f-.003f},{rr*.68f,k*h*.9f-.003f},{rr*.68f,k*h*.9f+.003f},{rr*.42f,k*h*.9f+.003f}};b.rx({0,0,0},d,4,lod?8:24,M_CHROME,rgb(170,168,164));v2 e[2]={{rr*.42f,k*h*.9f+.003f},{rr*.42f,k*h*.9f-.003f}};v2 g[2]={{rr*.68f,k*h*.9f-.003f},{rr*.42f,k*h*.9f-.003f}};(void)e;b.rx({0,0,0},g,2,lod?8:24,M_CHROME,rgb(150,148,144));} b.t({-h*1.1f,0,0},{h*1.1f,0,0},.03f,M_METAL,rgb(80,82,86),8); return true; }
 int mdWheelPos(int kind,v3 o[8],float&r){ if(kind==VK_VESPA||kind==VK_MOTORBIKE){float z=kind==VK_VESPA?.625f:.71f;r=kind==VK_VESPA?.24f:.32f;o[0]={0,r,-z};o[1]={0,r,z};return 2;} MdCar c; if(!mdSpec(kind,0,c)){r=0;return 0;} r=c.rw; float x=c.W-c.tw*.5f-.025f; int n=0; for(int k=1;k>=-1;k-=2)for(int e=-1;e<=1;e+=2)o[n++]={k*x,c.rw,e*c.wb*.5f}; if(c.ax3>0)for(int k=1;k>=-1;k-=2)o[n++]={k*x,c.rw,c.wb*.5f+c.ax3}; return n; }
-bool mdWheel(int kind,int lod,Mesh&m,float S){ if(kind==VK_VESPA||kind==VK_MOTORBIKE)return mdTwoWheel(kind,lod,m,S); MdCar c; if(!mdSpec(kind,0,c))return false; MdB b{m,S,lod}; float r=c.rw,h=c.tw*.5f; int seg=lod==0?28:lod==1?12:7; uint32_t rb=rgb(26,26,28),al=rgb(178,181,186),dk=rgb(16,16,18); float rr=r*(kind==VK_TRABANT||kind==VK_VAN||kind==VK_BUS?.62f:.71f);
-  if(lod==2){v2 p[4]={{0,-h},{r,-h},{r,h},{rr,h}};b.rx({0,0,0},p,4,seg,M_RUBBER,rb);v2 q[2]={{rr,h*.95f},{0,h*.8f}};b.rx({0,0,0},q,2,seg,M_CHROME,rgb(120,122,126));return true;}
-  if(lod==1){v2 p[6]={{0,-h},{r*.94f,-h},{r,-h*.7f},{r,h*.7f},{r*.94f,h},{rr,h*.96f}};b.rx({0,0,0},p,6,seg,M_RUBBER,rb);}
+bool mdWheel(int kind,int lod,Mesh&m,float S){ if(kind==VK_VESPA||kind==VK_MOTORBIKE)return mdTwoWheel(kind,lod,m,S); MdCar c; if(!mdSpec(kind,0,c))return false; MdB b{m,S,lod}; float r=c.rw,h=c.tw*.5f; int seg=lod==0?28:lod==1?12:9; uint32_t rb=rgb(26,26,28),al=rgb(178,181,186),dk=rgb(16,16,18); float rr=r*(kind==VK_TRABANT||kind==VK_VAN||kind==VK_BUS?.62f:.71f);
+  if(lod==2){v2 p[3]={{r,-h},{r,h},{rr,h}};b.rx({0,0,0},p,3,seg,M_RUBBER,rb);v2 q[2]={{rr,h*.95f},{0,h*.8f}};b.rx({0,0,0},q,2,seg,M_CHROME,rgb(120,122,126));return true;}
+  if(lod==1){v2 p[5]={{r*.94f,-h},{r,-h*.7f},{r,h*.7f},{r*.94f,h},{rr,h*.96f}};b.rx({0,0,0},p,5,seg,M_RUBBER,rb);}
   else {v2 p[11]={{0,-h},{rr,-h},{r*.93f,-h},{r*.985f,-h*.82f},{r,-h*.55f},{r,h*.55f},{r*.985f,h*.82f},{r*.93f,h},{r*.84f,h*1.03f},{rr*1.03f,h*.96f},{rr,h*.9f}};b.rx({0,0,0},p,11,seg,M_RUBBER,rb); for(float x:{-.4f,0.f,.4f}){v2 g[2]={{r+.0015f,h*x-.004f},{r+.0015f,h*x+.004f}};b.rx({0,0,0},g,2,seg,M_FLAT,rgb(9,9,10));}}
   bool steel=kind==VK_TRABANT||kind==VK_VAN||kind==VK_BUS;
   if(steel){ uint32_t sc=kind==VK_TRABANT?rgb(196,194,184):rgb(150,152,155); v2 p[7]={{rr,h*.95f},{rr*.93f,h*.9f},{rr*.88f,h*.5f},{rr*.62f,h*.38f},{rr*.5f,h*.7f},{rr*.2f,h*.82f},{0,h*.84f}}; b.rx({0,0,0},p,7,seg,M_METAL,sc); if(!lod)for(int k=0;k<8;k++){float a=2*PI*k/8;b.blob({h*.45f,cosf(a)*rr*.75f,sinf(a)*rr*.75f},{.012f,rr*.07f,rr*.07f},1,M_FLAT,dk,6,4);} return true; }
@@ -75,48 +70,60 @@ static void mdShell(MdB&b,const MdCar&c,int kind){ int lod=b.lod; float R=c.rw*(
   auto add=[&](float z,float y){zs.push_back(z);bot.push_back(y);}; for(int i=0;i<nf*2;i++){float z=mdPhi(c,PI*.5f*i/(nf*2-1.f)*.999f,-1);if(lod&&(i&1)&&i>1)continue;if(z<ax[0]-R-.03f)add(z,c.yb);}
   for(int k=0;k<na;k++){ add(ax[k]-R-.002f,c.yb); for(int i=0;i<=nr;i++){float a=PI*i/nr;add(ax[k]-R*cosf(a),c.rw+R*sinf(a));} add(ax[k]+R+.002f,c.yb); if(k+1<na){float z0=ax[k]+R,z1=ax[k+1]-R;int n=lod==0?(kind==VK_BUS?6:7):lod==1?3:1;for(int i=1;i<n;i++)add(lerp(z0,z1,(float)i/n),c.yb);} }
   for(int i=nf*2-1;i>=0;i--){float z=mdPhi(c,PI*.5f*i/(nf*2-1.f)*.999f,1);if(lod&&(i&1)&&i>1)continue;if(z>ax[na-1]+R+.03f)add(z,c.yb);}
-  static const float f0[8]={0,.06f,.2f,.34f,.47f,.62f,.82f,1},f1[4]={0,.3f,.65f,1},f2[2]={0,1}; int nl=lod==0?8:lod==1?4:2; const float*fl=lod==0?f0:lod==1?f1:f2; int nd=lod==0?3:lod==1?2:1,nq=lod==0?3:1; int nv=nl+nq+nd,nu=(int)zs.size();
+  static const float f0[8]={0,.12f,.26f,.42f,.56f,.68f,.77f,1},f1[4]={0,.3f,.72f,1},f2[2]={0,1}; int nl=lod==0?8:lod==1?4:2; const float*fl=lod==0?f0:lod==1?f1:f2; int nd=lod==0?3:lod==1?2:1,nq=lod==0?3:1; int nv=nl+nq+nd,nu=(int)zs.size();
   for(int k=1;k>=-1;k-=2){ std::vector<v3> p; for(int i=0;i<nu;i++){ float ys=mdSh(c,zs[i]); v3 e; for(int j=0;j<nl;j++){ float y=lerp(bot[i],ys-c.rs,fl[j]);v3 q=mdSkin(c,zs[i],y); for(int a=0;a<na;a++){float dd=len(v2{zs[i]-ax[a],y-c.rw})-R;if(y>c.rw-.12f&&dd<.09f)q.x+=.014f*(1-smoothstep(0,.09f,std::max(0.f,dd)));} p.push_back(q);}
       for(int j=1;j<=nq;j++){float th=PI*.5f*j/nq;e=mdSkin(c,zs[i],ys-c.rs+c.rs*sinf(th),c.rs*(1-cosf(th)));p.push_back(e);} for(int j=1;j<=nd;j++){float s=(float)j/nd;v3 q=e;q.x*=1-s;q.y+=c.crown*(1-mdSq(1-s))*smoothstep(0,.35f,c.L-fabsf(zs[i])+.05f);if(c.style==2&&zs[i]>1.f)q.y-=.05f*smoothstep(1,1.5f,zs[i])*smoothstep(0,.4f,s);p.push_back(q);} }
     for(auto&q:p)q.x*=k; float lowp=c.yb+(kind==VK_SUV?.17f:kind==VK_VAN?.2f:kind==VK_BUS?.02f:kind==VK_TRABANT?-1:.05f); b.grid(p,nu,nv,-(float)k,[&](int i,int j,uint32_t&cc){ if(j<2&&lod==0&&p[i*nv+j].y<lowp&&(bot[i]<c.yb+.01f||kind==VK_SUV)){cc=MD_P;return (uint8_t)M_RUBBER;} if(lod==0&&kind==VK_SUV&&j<1){cc=MD_P;return (uint8_t)M_RUBBER;} return (uint8_t)M_CARPAINT;}); 
     for(int a=0;a<na;a++){ std::vector<v3> q;int n=lod==0?8:lod==1?4:2; for(int i=0;i<=n;i++){float t=PI*i/n,z=ax[a]-R*cosf(t),y=c.rw+R*sinf(t);float x=mdSkin(c,z,y).x+.012f;q.push_back({k*x,y,z});q.push_back({k*c.W*.5f,y,z});q.push_back({k*c.W*.5f,c.yb+.03f,z});} b.grid(q,n+1,3,(float)k,[&](int,int,uint32_t&cc){cc=rgb(12,12,13);return (uint8_t)M_FLAT;}); } }
-  if(lod==2)return; b.bx({0,c.yb+.02f,0},{c.W*.5f,.03f,c.L*.88f},M_FLAT,rgb(12,12,13)); for(int e=-1;e<=1;e+=2)b.bx({0,c.yb+.02f,0},{c.W*.88f,.03f,c.wb*.5f-R-.02f},M_FLAT,rgb(12,12,13));
+  if(lod==2)return; b.bx({0,c.yb+.02f,0},{c.W*.5f,.03f,c.L*.88f},M_FLAT,rgb(12,12,13)); if(lod==0)b.bx({0,c.yb+.02f,0},{c.W*.88f,.03f,c.wb*.5f-R-.02f},M_FLAT,rgb(12,12,13));
 }
-// greenhouse: rows of closed plan outlines from belt to roof; every cell gets its material
-static void mdHouse(MdB&b,const MdCar&c,int kind){ int lod=b.lod; bool bus=kind==VK_BUS,van=kind==VK_VAN; struct St{int k;float s;uint8_t t;}; std::vector<St> st; // k 0 front,1 side,2 rear ; t: kind of the cell that follows: 0 paint,1 glass,2 black
+static void mdHouse(MdB&b,const MdCar&c,int kind){ int lod=b.lod; bool bus=kind==VK_BUS,van=kind==VK_VAN; struct St{int k;float s;uint8_t t;}; std::vector<St> st;
   auto F=[&](int k,float s,int t){st.push_back({k,s,(uint8_t)t});}; int nw=lod==0?5:lod==1?2:1; for(int i=0;i<nw;i++)F(0,.955f*i/nw,1); F(0,.955f,2);if(!lod)F(0,.975f,0); 
   if(bus){ int n=lod==0?10:lod==1?3:2; F(1,0,2); for(int i=0;i<n;i++){float a=lerp(.02f,.98f,(float)i/n),e=lerp(.02f,.98f,(i+1.f)/n);F(1,a,1);if(lod<2)F(1,e-.007f,2);} F(1,.98f,0);F(1,1,0); }
   else if(van){ F(1,0,0);F(1,.035f,2);F(1,.045f,1);F(1,.16f,1);F(1,.245f,2);F(1,.255f,0);if(lod<2){F(1,.5f,0);F(1,.75f,0);}F(1,1,0); }
   else { float a=.035f; F(1,0,0);if(!lod)F(1,.02f,0);F(1,a,2);if(!lod)F(1,a+.008f,1);else st.back().t=1;if(!lod)F(1,(a+c.fB)*.5f,1);F(1,c.fB-.016f,2);F(1,c.fB+.016f,1);if(!lod)F(1,(c.fB+c.fC)*.5f,1);if(!lod){F(1,c.fC-.008f,2);}F(1,c.fC,0);if(!lod)F(1,(c.fC+1)*.5f,0);F(1,1,0); }
   if(!lod)F(2,.985f,0); F(2,.91f,2); F(2,.89f,1); for(int i=nw-1;i>0;i--)F(2,.89f*i/nw,1); F(2,0,0);
-  std::vector<v2> tv; /*t, band 0 paint 1 glass 2 black*/ if(bus){ if(lod<2)tv={{0,2},{.02f,1},{.33f,2},{.35f,0},{.44f,0},{.53f,2},{.55f,1},{.88f,2},{.895f,0},{1,0}};else tv={{0,1},{.34f,0},{.54f,1},{.89f,0},{1,0}}; } else if(lod==0)tv={{0,2},{.035f,1},{.32f,1},{.62f,1},{.87f,2},{.895f,0},{1,0}}; else if(lod==1)tv={{0,1},{.45f,1},{.88f,0},{1,0}}; else tv={{0,1},{.88f,0},{1,0}};
+  std::vector<v2> tv; if(bus){ if(lod<2)tv={{0,2},{.02f,1},{.33f,2},{.35f,0},{.44f,0},{.53f,2},{.55f,1},{.88f,2},{.895f,0},{1,0}};else tv={{0,1},{.34f,0},{.54f,1},{.89f,0},{1,0}}; } else if(lod==0)tv={{0,2},{.145f,1},{.32f,1},{.62f,1},{.87f,2},{.895f,0},{1,0}}; else if(lod==1)tv={{0,1},{.45f,1},{.88f,0},{1,0}}; else tv={{0,1},{.88f,0},{1,0}};
   int nc=lod==0?4:lod==1?2:1,nq=lod==0?2:0,nt=(int)tv.size(),nv=nt+nq+nc,nu=(int)st.size(); float zm=(c.zB+c.zC)*.5f,zh=(c.zC-c.zB)*.5f,rq=.035f;
   for(int k=1;k>=-1;k-=2){ std::vector<v3> p; for(auto&s:st){ v3 e; auto pt=[&](float t,float in){ float bl=.035f*sinf(PI*t)*(bus?.2f:1.f); float zf=lerp(c.zA,c.zB,t)-bl+in,zr=lerp(c.zD,c.zC,t)+bl*(c.style==1?0:1)-in; float w=c.W*(lerp(c.wBelt,c.wRoof,t)+.25f*bl)-in; float bw=c.bow*(1-.25f*t),x,z; float co=bus?.05f:.045f;
-          if(s.k==0){x=s.s*w*.95f;z=zf+bw*powf(s.s,2.4f);} else if(s.k==2){x=s.s*w*.93f;z=zr-bw*.8f*powf(s.s,2.6f);} else {float z0=zf+bw+co,z1=zr-bw*.8f-co*1.2f;z=lerp(z0,z1,s.s);x=w*(1-(bus||van?.012f:.035f)*powf(fabsf(s.s*2-1),5)-(bus||van?0.f:.05f)*mdSq(std::max(0.f,s.s-.45f)));}
-          float top=c.roof-c.crown-rq-(bus?.0f:.055f)*mdSq((z-zm)/zh)*(z>zm&&c.style!=1?1.3f:1.f); float bt=mdSh(c,clampf(z,-c.L,c.L))-.012f+c.crown*(1-mdSq(saturate(x/c.W)))*.9f; return v3{x,lerp(bt,top,t),z}; };
+          if(s.k==0){x=s.s*w*.95f;z=zf+bw*powf(std::max(0.f,s.s),2.4f);} else if(s.k==2){x=s.s*w*.93f;z=zr-bw*.8f*powf(std::max(0.f,s.s),2.6f);} else {float z0=zf+bw+co,z1=zr-bw*.8f-co*1.2f;z=lerp(z0,z1,s.s);x=w*(1-(bus||van?.012f:.035f)*powf(fabsf(s.s*2-1),5)-(bus||van?0.f:.05f)*mdSq(std::max(0.f,s.s-.45f)));}
+          float top=c.roof-c.crown-rq-(bus?.0f:.055f)*mdSq((z-zm)/zh)*(z>zm&&c.style!=1?1.3f:1.f); float bt=mdSh(c,clampf(z,-c.L,c.L))-(bus||van?.012f:.045f)+c.crown*(1-mdSq(saturate(x/c.W)))*.9f; return v3{x,lerp(bt,top,t),z}; };
       for(auto&t:tv)p.push_back(pt(t.x,0)); for(int j=1;j<=nq;j++){float th=PI*.5f*j/nq;v3 q=pt(1,rq*(1-cosf(th))*1.5f);q.y+=rq*sinf(th);p.push_back(q);} e=p.back(); if(!nq)e.y+=rq*.5f;
       for(int j=1;j<=nc;j++){float u=(float)j/nc;v3 q=e;q.x*=1-u;q.z=lerp(e.z,clampf(e.z,c.zB+zh*.35f,c.zC-zh*.35f),u);float tp=c.roof-(bus?0.f:.055f)*mdSq((q.z-zm)/zh)*(q.z>zm&&c.style!=1?1.3f:1.f);q.y=lerp(e.y,tp,1-mdSq(1-u));p.push_back(q);} }
     for(auto&q:p)q.x*=k;
-    b.grid(p,nu,nv,-(float)k,[&](int i,int j,uint32_t&cc){ int tt=j<nt?(int)tv[j].y:0,su=st[i].t; if(j>=nt-1)tt=0; if(van&&st[i].k==2){tt=0;} if(bus&&st[i].k==0&&j<nt-2&&tt==0&&j>2){cc=MD_K;return (uint8_t)M_CARGLASS;} if(bus&&st[i].k==2&&j<4)tt=0; if(tt==0||su==0){if(kind==VK_TRABANT&&j>=nt-2)cc=rgb(226,221,204);return (uint8_t)M_CARPAINT;} if(tt==2||su==2){cc=MD_K;return (uint8_t)(M_RUBBER);} cc=rgb(40,46,50);return (uint8_t)M_CARGLASS; }); } }
+    b.grid(p,nu,nv,-(float)k,[&](int i,int j,uint32_t&cc){ int tt=j<nt?(int)tv[j].y:0,su=st[i].t; if(j>=nt-1)tt=0; if(van&&st[i].k==2){tt=0;} if(bus&&st[i].k==0&&j<nt-2&&tt==0&&j>2){cc=MD_K;return (uint8_t)M_CARGLASS;} if(bus&&st[i].k==2&&j<4)tt=0; if(tt==0||su==0){if(kind==VK_TRABANT&&j>=nt-2)cc=rgb(226,221,204);return (uint8_t)M_CARPAINT;} if(tt==2&&j==0&&(kind==VK_SALOON||kind==VK_TAXI)){cc=rgb(196,198,202);return (uint8_t)M_CHROME;} if(tt==2||su==2){cc=MD_K;return (uint8_t)(M_RUBBER);} cc=rgb(58,66,70);return (uint8_t)M_CARGLASS; }); } }
 static void mdPlate(MdB&b,float s,float y,float z,const char*tx){ b.bx({0,y,z},{.26f,.057f,.008f},M_FLAT,rgb(232,232,228));b.bx({-s*.235f,y,z+s*.001f},{.022f,.054f,.009f},M_FLAT,rgb(24,60,160));b.O={0,0,0};textMesh(b.m,v3{s*-.015f,y,z+s*.011f}*b.S,{0,0,s},.07f*b.S,rgb(18,18,20),tx,M_FLAT,.42f*b.S); }
+static void mdFarDetail(MdB&b,const MdCar&c){
+  const uint32_t seam=rgb(9,9,10),white=rgb(232,232,228);
+  auto flat=[](float y){ return [y](float){ return y; }; };
+  float rear=mdSh(c,c.L);
+  mdPatch(b,c,1,0,1.f,2,flat(c.yb),flat(c.yb+.16f),1,.016f,M_RUBBER,MD_P);
+  mdPatch(b,c,1,0,.62f,1,flat(rear-.275f),flat(rear-.262f),1,.010f,M_FLAT,seam);
+  for(float side:{-1.f,1.f}){
+    float y=side<0?c.yb+.22f:rear-.12f,z=mdSkin(c,side*c.L,y).z+side*.022f;
+    v3 r{side*.26f,0,0},u{0,.057f,0},o{0,y,z};
+    b.m.quad((o-r-u)*b.S,(o+r-u)*b.S,(o+r+u)*b.S,(o-r+u)*b.S,M_FLAT,white,{0,0},{1,1});
+  }
+  float front=c.zA+c.bow+.17f,post=lerp(c.zA+c.bow,c.zD-c.bow,c.fB),lift=c.style==1?.2f:.1f;
+  for(float side:{-1.f,1.f})b.blob({side*(c.W*c.wBelt+.11f),mdSh(c,front)+lift,front},{.1f,c.style==1?.14f:.065f,.055f},.7f,c.style==1?M_RUBBER:M_CARPAINT,c.style==1?MD_P:MD_W,5,3);
+  for(float z:{post,std::max(c.zA+.24f,-c.wb*.5f+c.rw*1.16f+.05f)})mdSide(b,c,z-.005f,z+.005f,c.yb+.09f,mdSh(c,z)-c.rs*.5f,1,2,.008f,M_FLAT,seam);
+}
 static void mdDetail(MdB&b,const MdCar&c,int kind,int var){ int lod=b.lod; float L=c.L,W=c.W; uint32_t red=rgb(176,14,14),lit=rgb(255,250,238); auto K=[](float y){return [y](float){return y;};}; bool ev=kind==VK_COMPACT&&var==3; float ys=mdSh(c,-L),yr=mdSh(c,L); int n=lod?2:7;
   if(kind==VK_TRABANT){ uint32_t ch=rgb(205,205,208); for(int k=-1;k<=1;k+=2){ v3 h{k*W*.74f,.68f,-L-.005f}; b.blob(h,{.1f,.1f,.06f},1,M_CHROME,ch,lod?6:12,lod?4:7); if(!lod)b.blob(h+v3{0,0,-.03f},{.084f,.084f,.05f},1,M_EMISSIVE,rgb(236,232,214),12,6); b.bx({k*W*.86f,.72f,L+.004f},{.045f,.12f,.016f},M_CARPAINT,red); if(!lod){b.bx({k*W*.86f,.815f,L+.008f},{.043f,.03f,.016f},M_CARPAINT,rgb(222,110,20));b.t({k*W*.90f,.925f,.75f},{k*W*.90f,.945f,L-.05f},.026f,M_CARPAINT,MD_W,8);} }
     for(int e=-1;e<=1;e+=2){b.bx({0,.4f,e*(L+.045f)},{W*.93f,.045f,.025f},M_CHROME,ch);for(int k=-1;k<=1;k+=2)b.bx({k*W*.94f,.4f,e*(L-.05f)},{.022f,.045f,.11f},M_CHROME,ch);} b.bx({0,.68f,-L-.003f},{W*.5f,.1f,.014f},M_CHROME,rgb(120,122,124)); if(!lod){for(int i=0;i<8;i++)b.bx({0,.6f+i*.023f,-L-.012f},{W*.48f,.006f,.01f},M_FLAT,MD_K); mdPlate(b,-1,.5f,-L-.04f,"B TR 601");mdPlate(b,1,.55f,L+.03f,"B TR 601"); mdSide(b,c,-1.55f,1.6f,.66f,.70f,12,1,.006f,M_CARPAINT,rgb(228,224,208));} }
   else { float y0=ys-.115f,y1=ys-.012f; if(kind==VK_VAN){y0=.78f;y1=.93f;} if(kind==VK_BUS){y0=.62f;y1=.78f;} if(kind==VK_SUV){y0=.80f;y1=.90f;} 
-    // head lamps in dark housings with a light signature
     float pa=kind==VK_BUS?.75f:.62f,pb=kind==VK_VAN?1.12f:1.3f; auto lo=[&](float t){return y0+.045f*t;}; auto hi=[&](float t){return y1+.02f*t+(kind==VK_VAN?.12f*t:0);}; mdPatch(b,c,-1,pa,pb,n,lo,hi,lod?1:3,.006f,M_CARGLASS,MD_K);
     if(!lod){ mdPatch(b,c,-1,pa+.03f,pb-.04f,n,[&](float t){return hi(t)-.026f;},[&](float t){return hi(t)-.012f;},1,.011f,M_EMISSIVE,lit); mdPatch(b,c,-1,pa+.03f,pa+.055f,2,[&](float t){return y0+.012f;},[&](float t){return hi(0)-.02f;},1,.011f,M_EMISSIVE,lit); for(float q:{.2f,.45f,.68f})mdPatch(b,c,-1,lerp(pa,pb,q),lerp(pa,pb,q)+.07f,2,[&](float t){return lo(q)+.02f;},[&](float t){return lo(q)+.056f;},1,.010f,M_CHROME,rgb(210,214,222)); } else mdPatch(b,c,-1,pa,pb,1,[&](float t){return hi(t)-.03f;},hi,1,.012f,M_EMISSIVE,lit);
-    // grille and lower intake
     if(ev){ mdPatch(b,c,-1,0,pa,n,[&](float t){return hi(0)-.026f;},[&](float t){return hi(0)-.012f;},1,.008f,M_EMISSIVE,lit); }
     else if(kind!=VK_BUS){ float g0=kind==VK_VAN?.7f:kind==VK_SUV?.66f:ys-(var==1?.2f:.15f),g1=kind==VK_VAN?.92f:kind==VK_SUV?.9f:ys-.03f,pg=kind==VK_SUV?.42f:.5f; mdPatch(b,c,-1,0,pg,n,[&](float t){return g0+.02f*t*t;},[&](float t){return g1-.01f*t;},2,.005f,M_RUBBER,MD_K); if(!lod){ int nb=var==1?4:3; for(int i=0;i<=nb;i++){float y=lerp(g0+.012f,g1-.014f,(float)i/nb);mdPatch(b,c,-1,0,pg-.02f,5,K(y-.003f),K(y+.004f),1,.012f,M_CHROME,(i==0||i==nb)?rgb(190,192,196):rgb(58,60,64));} } }
     float q0=c.yb+.045f,q1=c.yb+(kind==VK_SUV?.24f:.17f); mdPatch(b,c,-1,0,.6f,n,K(q0),[&](float t){return q1-.03f*t;},1,.016f,M_RUBBER,MD_K); if(!lod){for(int i=1;i<3;i++)mdPatch(b,c,-1,0,.57f,4,K(lerp(q0,q1,i/3.f)-.004f),K(lerp(q0,q1,i/3.f)+.004f),1,.021f,M_RUBBER,rgb(52,53,56)); mdPatch(b,c,-1,.78f,1.05f,3,[&](float t){return q0+.03f;},[&](float t){return q1+.05f*t;},1,.016f,M_RUBBER,MD_K); mdPatch(b,c,1,0,1.0f,n,K(c.yb+.0f),K(c.yb+.14f),1,.014f,M_RUBBER,MD_P);}
-    // tail lamps
     if(kind==VK_BUS||kind==VK_VAN){ float a=kind==VK_VAN?1.0f:.8f,e=kind==VK_VAN?1.75f:1.05f; e=std::min(e,mdSh(c,L)-.03f);mdPatch(b,c,1,.95f,1.2f,lod?1:3,K(a-.15f),K(e),1,.007f,M_CARPAINT,red); if(!lod)mdPatch(b,c,1,.95f,1.2f,3,K(a+.02f),K(a+.07f),1,.011f,M_CARPAINT,rgb(230,140,40)); }
     else { float t0=yr-.17f,t1=yr-.055f; if(kind==VK_SUV){t0=yr-.2f;t1=yr-.07f;} mdPatch(b,c,1,.55f,1.2f,n,[&](float t){return t0+.03f*t;},K(t1),lod?1:2,.008f,M_CARPAINT,rgb(120,8,10)); mdPatch(b,c,1,(ev||var==1)?0.f:.58f,1.16f,n,K(t1-.032f),K(t1-.016f),1,.014f,M_EMISSIVE,rgb(200,18,14)); if(!lod){mdPatch(b,c,1,.58f,.9f,3,K(t0+.022f),K(t0+.04f),1,.013f,M_CARPAINT,rgb(224,216,210)); mdPatch(b,c,1,0,.62f,5,K(t0-.1f),K(t0-.094f),1,.01f,M_FLAT,MD_K); mdPatch(b,c,1,0,.32f,3,K(t0-.02f),K(t0+.1f),1,.005f,M_RUBBER,rgb(30,31,33));} }
     if(!lod){ const char*pl=kind==VK_TAXI?"B TX 2047":kind==VK_SUV?"B MK 881":kind==VK_VAN?"B LZ 3160":kind==VK_BUS?"B V 3412":ev?"B EL 27E":kind==VK_COMPACT?"B LN 4412":"B SP 126"; float yp=kind==VK_BUS?.45f:c.yb+.22f; mdPlate(b,-1,yp,mdSkin(c,-L,yp).z-.012f,pl); float yq=kind==VK_VAN||kind==VK_BUS?.62f:yr-.11f; mdPlate(b,1,yq,mdSkin(c,L,yq).z+.014f,pl); }
   }
-  if(lod)return; float R=c.rw*1.16f,zf=-c.wb*.5f,zr=c.wb*.5f;
-  if(kind!=VK_BUS){ // shut lines, handles, mirrors, wipers, aerial
+  if(lod){ if(kind!=VK_BUS&&kind!=VK_TRABANT)mdFarDetail(b,c); return; }
+  float R=c.rw*1.16f,zf=-c.wb*.5f,zr=c.wb*.5f;
+  if(kind!=VK_BUS){
     float bt=c.sh[2].y; bool van=kind==VK_VAN; float dA=van?zf+R+.05f:std::max(c.zA+.24f,zf+R+.05f),dB=lerp(c.zA+c.bow,c.zD-c.bow,c.fB),dC=zr-R*.45f; if(van){dB=-.62f;dC=.62f;} auto gap=[&](float z,float y0){mdSide(b,c,z-.0035f,z+.0035f,y0,mdSh(c,z)-c.rs*.5f,1,8,.006f,M_FLAT,rgb(9,9,10));}; gap(dA,c.yb+.09f);gap(dB,c.yb+.09f);if(kind!=VK_TRABANT)gap(dC,van?c.yb+.09f:c.rw+R*.93f);
     mdSide(b,c,dA,kind==VK_TRABANT?dB:zr-R-.02f,c.yb+.086f,c.yb+.092f,8,1,.006f,M_FLAT,rgb(9,9,10)); mdPatch(b,c,-1,0,1.25f,8,K(ys-.006f),K(ys),1,.006f,M_FLAT,rgb(9,9,10));
     for(float z:{dB-.17f,dC-.2f}){ if(kind==VK_TRABANT&&z>dB)continue; float y=bt-(van?.24f:.13f),x=mdSkin(c,z,y).x; for(int k=-1;k<=1;k+=2){b.blob({k*(x+.014f),y,z},{.016f,.014f,.1f},.6f,kind==VK_TRABANT?M_CHROME:M_CARPAINT,kind==VK_TRABANT?rgb(205,205,208):MD_W,6,5);b.blob({k*(x-.002f),y-.004f,z},{.006f,.026f,.075f},.7f,M_FLAT,rgb(14,14,15),8,4);} }
@@ -129,5 +136,5 @@ static void mdDetail(MdB&b,const MdCar&c,int kind,int var){ int lod=b.lod; float
 }
 bool mdBody(int kind,int variant,int lod,Mesh&m,float S){ if(mdTwo(kind,lod,m,S))return true; MdCar c; if(!mdSpec(kind,variant,c))return false; MdB b{m,S,lod}; size_t v0=m.v.size(); mdShell(b,c,kind); mdHouse(b,c,kind); if(lod<2)mdDetail(b,c,kind,variant);
   else for(int k=-1;k<=1;k+=2){b.bx({k*c.W*.68f,mdSh(c,-c.L)-.08f,-c.L+.06f},{.15f,.04f,.05f},M_EMISSIVE,rgb(250,246,232));b.bx({k*c.W*.7f,mdSh(c,c.L)-.12f,c.L-.05f},{.15f,.05f,.04f},M_CARPAINT,rgb(150,10,10));}
-  if(kind==VK_TAXI){ b.blob({0,c.roof+.06f,.05f},{.25f,.075f,.07f},.55f,M_EMISSIVE,rgb(250,205,30),12,7); if(!lod)for(float q:{-1.f,1.f})textMesh(m,v3{0,c.roof+.06f,.05f+q*.073f}*S,{0,0,q},.09f*S,MD_K,"TAXI",M_FLAT); for(size_t i=v0;i<m.v.size();i++)if(m.v[i].a.flags&2&&m.v[i].a.mat==M_CARPAINT){m.v[i].rgba=rgb(228,212,170);m.v[i].a.flags=0;} }
+  if(kind==VK_TAXI){ b.bx({0,c.roof+.006f,.05f},{.15f,.012f,.05f},M_RUBBER,MD_K); b.bx({0,c.roof+.066f,.05f},{.185f,.05f,.045f},M_EMISSIVE,rgb(246,204,44)); if(!lod)for(float q:{-1.f,1.f})textMesh(m,v3{0,c.roof+.066f,.05f+q*.048f}*S,{0,0,q},.062f*S,MD_K,"TAXI",M_FLAT); for(size_t i=v0;i<m.v.size();i++)if(m.v[i].a.flags&2&&m.v[i].a.mat==M_CARPAINT){m.v[i].rgba=rgb(238,229,205);m.v[i].a.flags=0;} }
   if(kind==VK_BUS)for(size_t i=v0;i<m.v.size();i++)if(m.v[i].a.flags&2){m.v[i].rgba=rgb(240,186,8);m.v[i].a.flags=0;} return true; }

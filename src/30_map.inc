@@ -1,6 +1,5 @@
-// ---- 30_map: map data, grid, collision, rays, rails, water (agent A) ----
 MapData gMap; int gMapId=-1;
-struct MpWall{v2 a,b,n;float y0,y1;int id;uint8_t kind;};        // kind 0 building, 1 water edge. n points out (away from the building / the water)
+struct MpWall{v2 a,b,n;float y0,y1;int id;uint8_t kind;};
 struct MpSeg{v2 a,b;float hw;uint8_t kind,surface,bridge;};
 struct MpSolid{v2 c,half,r,f;float y0,y1;uint8_t kind;};
 struct MpLink{int item,next;};
@@ -23,11 +22,9 @@ static inline bool mpWetAt(float x,float z){if(!mpW)return false;uint8_t w=mpWet
 static inline float mpDeckHalf(const MpSeg&s){return s.hw+(s.kind<=RD_SERVICE?2.5f:.5f);}
 static bool mpOnBridge(float x,float z){int c=mpCell(x,z);for(int k=mpGS.st[c];k<mpGS.st[c+1];k++){const MpSeg&s=mpSeg[mpGS.it[k]];if(!s.bridge)continue;v2 d=v2{x,z}-mpClosest({x,z},s.a,s.b);float h=mpDeckHalf(s);if(dot(d,d)<h*h)return true;}return false;}
 
-// sloping rectangles (mapSlope): few, one bounding box rejects nearly every query
 struct MpSlope{v2 c,half,r,f;float y0,y1;}; static MpSlope mpSl[24]; static std::atomic<int> mpNSl{0}; static v2 mpSlLo{0,0},mpSlHi{0,0};
 static inline int mpSlopeAt(float x,float z,float&y){int n=mpNSl.load(std::memory_order_acquire);if(!n||x<mpSlLo.x||z<mpSlLo.y||x>mpSlHi.x||z>mpSlHi.y)return -1;
   int b=-1;for(int i=0;i<n;i++){const MpSlope&s=mpSl[i];v2 d=v2{x,z}-s.c;float u=dot(d,s.f);if(fabsf(u)>s.half.y||fabsf(dot(d,s.r))>s.half.x)continue;float h=lerp(s.y0,s.y1,.5f+.5f*u/s.half.y);if(b<0||h>y){b=i;y=h;}}return b;}
-// after mapLoad (landmarkInit / kottiInit): this footprint no longer blocks, carries or stops rays; its owner registers mapSolid()s instead
 void mapNoBlock(int bld){if(bld>=0&&bld<(int)mpNB.size())mpNB[bld]=1;}
 
 void mapLoad(int id){
@@ -37,7 +34,7 @@ void mapLoad(int id){
   if(!mpSol){mpSol=new MpSolid[mpMaxSol];mpRl=new Rail[mpMaxSol];mpLk[0]=new MpLink[mpMaxLink];mpLk[1]=new MpLink[mpMaxLink];mpHash=new uint64_t[mpMaxLink];}
   mpNSol=mpNRl=mpNLk[0]=mpNLk[1]=mpNHash=0;memset(mpHash,0,sizeof(uint64_t)*mpMaxLink);
   uint32_t h[7]={};float bb[4]={-100,-100,100,100};
-  bool ok=plAsset(id?"map1.bin":"map0.bin",mpBin)&&mpBin.size()>44;
+  bool ok=plAsset(("map"+std::to_string(id)+".bin").c_str(),mpBin)&&mpBin.size()>44;
   if(ok){memcpy(h,&mpBin[0],28);memcpy(bb,&mpBin[28],16);ok=h[0]==0x504d5053&&mpBin.size()>=44+(size_t)h[5]*8+(size_t)h[1]*28+(size_t)h[2]*24+(size_t)h[3]*12+(size_t)h[4]*16+h[6];}
   if(!ok){LOGI("mapLoad: map%d.bin missing or bad",id);h[1]=h[2]=h[3]=h[4]=0;}
   gMap.lo={bb[0],bb[1]};gMap.hi={bb[2],bb[3]};
@@ -55,7 +52,6 @@ void mapLoad(int id){
   for(size_t i=0;i<gMap.r.size();i++){const Road&r=gMap.r[i];for(int k=0;k+1<r.n;k++)add(mpMin(r.p[k],r.p[k+1]),mpMax(r.p[k],r.p[k+1]),(int)i);} mpBuild(mpGR,t);t.clear();
   for(size_t i=0;i<gMap.a.size();i++){const Area&a=gMap.a[i];v2 lo=a.p[0],hi=lo;for(int k=1;k<a.n;k++){lo=mpMin(lo,a.p[k]);hi=mpMax(hi,a.p[k]);}add(lo,hi,(int)i);} mpBuild(mpGA,t);t.clear();
   for(size_t i=0;i<gMap.n.size();i++)t.push_back({mpCell(gMap.n[i].p.x,gMap.n[i].p.y),(int)i}); mpBuild(mpGN,t);t.clear();
-  // walls: party walls between touching buildings and seams between water polygons are left out
   for(size_t i=0;i<gMap.b.size();i++){const Bld&b=gMap.b[i];for(int k=0;k<b.n;k++){v2 A=b.p[k],B=b.p[(k+1)%b.n],d=norm(B-A);v2 n{-d.y,d.x};if(len(B-A)<.02f)continue;
       v2 m=(A+B)*.5f+n*.35f;bool party=false;int c=mpCell(m.x,m.y);for(int j=mpGB.st[c];j<mpGB.st[c+1]&&!party;j++){int o=mpGB.it[j];if(o==(int)i)continue;const Bld&e=gMap.b[o];const v4&x=mpBB[o];if(m.x<x.x||m.y<x.y||m.x>x.z||m.y>x.w)continue;if(e.minh<=b.minh+.1f&&e.h>=b.h-6&&e.h>3&&mpIn(e.p,e.n,m.x,m.y))party=true;}
       if(!party)mpWall.push_back({A,B,n,b.minh,b.h,(int)i,0});}}
@@ -83,7 +79,7 @@ float mapGround(float x,float z,float y,v3*n,uint8_t*mat){
   static const uint8_t SM[4]={M_ASPHALT,M_COBBLE,M_SLABS,M_GRAVEL};
   for(int k=mpGS.st[c];k<mpGS.st[c+1];k++){const MpSeg&s=mpSeg[mpGS.it[k]];v2 d=p-mpClosest(p,s.a,s.b);float q=dot(d,d),h=mpDeckHalf(s);if(s.bridge&&q<h*h)br=true;
     if(q<s.hw*s.hw&&s.kind<best&&s.kind<=RD_STEPS){best=s.kind;rm=SM[s.surface&3];if(s.kind<=RD_SERVICE)road=true;}}
-  float sy=0;int si=mpSlopeAt(x,z,sy);if(si>=0&&sy>y+1.1f&&mpWetAt(x,z))si=-1;   // a boat under the deck
+  float sy=0;int si=mpSlopeAt(x,z,sy);if(si>=0&&sy>y+1.1f&&mpWetAt(x,z))si=-1;
   bool wet=!br&&mpWetAt(x,z);
   if(si>=0){const MpSlope&s=mpSl[si];float k=(s.y1-s.y0)/(2*s.half.y);g=sy;m=fabsf(k)>.05f?M_GRASS:M_COBBLE;if(n)*n=norm(v3{-s.f.x*k,1,-s.f.y*k});}
   else if(!wet){float l=road?0:.12f;if(l<=lim||!mpWetAt(x,z)){g=l;m=rm;if(best>50)for(int k=mpGA.st[c];k<mpGA.st[c+1];k++){const Area&a=gMap.a[mpGA.it[k]];if((a.kind==AR_GRASS||a.kind==AR_PLAYGROUND)&&mpIn(a.p,a.n,x,z)){m=a.kind==AR_GRASS?M_GRASS:M_GRAVEL;break;}}}}
@@ -108,7 +104,7 @@ bool mapPush(v3&P,float r,float h){
     int x0=mpCx(p.x),x1=x0,z0=mpCz(p.y),z1=z0;if(r>2){x0=mpCx(p.x-r);x1=mpCx(p.x+r);z0=mpCz(p.y-r);z1=mpCz(p.y+r);}
     for(int z=z0;z<=z1;z++)for(int x=x0;x<=x1;x++)cell(z*mpW+x);
     if(!hit&&bd<1e8f){p=bp;hit=true;}
-    if(!boat&&mapWater(p.x,p.y)&&mapGround(p.x,p.y,P.y)<-1){   // off the quay or off a bridge side: back to the nearest land or deck
+    if(!boat&&mapWater(p.x,p.y)&&mapGround(p.x,p.y,P.y)<-1){
       float b=1e9f;v2 to=p;int c=mpCell(p.x,p.y);
       for(int k=mpGW.st[c];k<mpGW.st[c+1];k++){const MpWall&w=mpWall[mpGW.it[k]];if(w.kind!=1)continue;v2 q=mpClosest(p,w.a,w.b);float l=len(p-q);if(l<b){b=l;to=q+w.n*.05f;}}
       for(int k=mpGS.st[c];k<mpGS.st[c+1];k++){const MpSeg&s=mpSeg[mpGS.it[k]];if(!s.bridge)continue;v2 q=mpClosest(p,s.a,s.b),d=p-q;float l=len(d),e=mpDeckHalf(s);if(l-e<b){b=l-e;to=q+d*((e-.05f)/std::max(l,1e-4f));}}
@@ -134,7 +130,6 @@ Hit mapRay(v3 a,v3 dir,float L){
   for(int i=0;i<400;i++){cell(cz*mpW+cx);float t=std::min(tx,tz);if(t>=T)break;if(tx<tz){cx+=sx;tx+=dx;}else{cz+=sz;tz+=dz;}if(cx<0||cz<0||cx>=mpW||cz>=mpH)break;}
   h.t=T;h.p=a+dir*T;return h;
 }
-// one writer at a time (mutex), readers are lock-free: a link is published with a release store of the cell head
 static bool mpSeen(const float*f,int n,uint64_t h){for(int i=0;i<n;i++){int q=(int)lrintf(f[i]*50);h=(h^(uint32_t)q)*0x100000001b3ull;h^=h>>29;}if(!h)h=1;uint32_t k=(uint32_t)(h>>20)&(mpMaxLink-1);while(mpHash[k]){if(mpHash[k]==h)return true;k=(k+1)&(mpMaxLink-1);}if(mpNHash>mpMaxLink*3/4)return true;mpHash[k]=h;mpNHash++;return false;}
 static void mpLinkIn(int w,int c,int item){int l=mpNLk[w];if(l>=mpMaxLink)return;mpNLk[w]++;mpLk[w][l]={item,mpHead[w][c].load(std::memory_order_relaxed)};mpHead[w][c].store(l,std::memory_order_release);}
 void mapSolid(v2 c,v2 half,float yaw,float y0,float y1,uint8_t kind){
