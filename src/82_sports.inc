@@ -140,8 +140,8 @@ static void spFoilBuild(SpKit& k, const SpFoil& f) {
     for (int i = 0; i < ribs; i++) {
       float s = side * (i + .5f) / ribs;
       v3 knot = lerp(riser, spFoilPoint(f, s, .4f, -1, 0), .62f);
-      k.tube(riser, knot, .0035f, M_CLOTH, rgb(196, 190, 176), 3);
-      for (float t : {.08f, .32f, .58f, .86f}) k.tube(knot, spFoilPoint(f, s, t, -1, 0), .0025f, M_CLOTH, rgb(206, 200, 188), 3);
+      k.tube(riser, knot, .011f, M_CLOTH, rgb(196, 190, 176), 3);
+      for (float t : {.08f, .32f, .58f, .86f}) k.tube(knot, spFoilPoint(f, s, t, -1, 0), .008f, M_CLOTH, rgb(206, 200, 188), 3);
     }
   }
 }
@@ -383,7 +383,7 @@ struct SpCords {
     float l = len(b - a);
     if (n >= 160 || l < 1e-3f) return;
     v3 y = (b - a) / l;
-    float w = std::max(r, len((a + b) * .5f - gCam.eye) * .00055f) / SP_K;
+    float w = std::max(r, len((a + b) * .5f - gCam.eye) * .0009f) / SP_K;
     m4 f = spFrame(a, y, fabsf(y.y) > .9f ? v3{1, 0, 0} : v3{0, 1, 0});
     for (int i = 0; i < 3; i++) { f.m[i] *= w; f.m[4 + i] *= l / SP_K; f.m[8 + i] *= w; }
     at[n] = f;

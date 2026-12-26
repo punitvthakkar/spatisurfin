@@ -16,8 +16,10 @@ struct TgeState {
   int adlon = -1, philharmonie = -1, kammermusik = -1, kollhoff = -1, piano = -1, bahntower = -1;
 };
 static TgeState tge;
+static v2 tgeO{0, 0};   // coordinates below are local to MAP_TIERGARTEN; tgeO moves them to the loaded map
+static bool tgeHere() { return gMapId == MAP_TIERGARTEN || gMapId == MAP_MITTE; }
 
-static const uint32_t tgeSand = rgb(226, 212, 190), tgeStone = rgb(198, 204, 214), tgeWhite = rgb(244, 244, 240);
+static const uint32_t tgeSand = rgb(206, 192, 172), tgeStone = rgb(198, 204, 214), tgeWhite = rgb(244, 244, 240);
 static const uint32_t tgePatina = rgb(132, 190, 168), tgeBronze = rgb(92, 96, 78), tgeGold = rgb(236, 190, 88);
 static const uint32_t tgeStele = rgb(150, 152, 156), tgeGranite = rgb(214, 210, 202), tgeOlive = rgb(84, 94, 66);
 
@@ -25,169 +27,187 @@ static void tgeFaceQuad(const LmF& F, float x0, float x1, float y0, float y1, fl
   F.m->quad(F.at(x1, y0, z), F.at(x0, y0, z), F.at(x0, y1, z), F.at(x1, y1, z), mat, c, {0, 0}, {x1 - x0, y1 - y0});
 }
 
-static void tgeFlutedColumn(const LmF& F, float x, float z, float y, float r, float h, uint32_t c) {
+static const v3 tgeCarved{.985f, .885f, .715f};   // relief has no stone texture of its own: this brings it to the tone of the textured blocks
+static uint32_t tgeTone(uint32_t c) { return rgb((int)((c & 255) * tgeCarved.x), (int)((c >> 8 & 255) * tgeCarved.y), (int)((c >> 16 & 255) * tgeCarved.z)); }
+
+static void tgeRelief(const LmF& G, float x0, float x1, float y0, float y1, float z, int cell, uint32_t c, bool mirror = false, uint8_t ao = 255) {
+  v2 a, b;
+  reliefUV(cell, a, b);
+  if (mirror) std::swap(a.x, b.x);
+  G.m->quad(G.at(x1, y0, z), G.at(x0, y0, z), G.at(x0, y1, z), G.at(x1, y1, z), M_RELIEF, tgeTone(c), a, b, ao);
+}
+
+static void tgeReliefRow(const LmF& G, float x0, float x1, float y0, float y1, float z, int cell, uint32_t c, int n = 0) {
+  if (!n) n = std::max(1, (int)lrintf((x1 - x0) / (y1 - y0)));
+  reliefRow(*G.m, G.at(x1, y0, z), G.at(x0, y0, z), G.at(x0, y1, z), G.at(x1, y1, z), cell, tgeTone(c), n);
+}
+
+// sweeps a moulding profile (overhang, height) round a rectangle with mitred corners
+static void tgeMoulding(const LmF& F, float x, float z, float hx, float hz, const v2* p, int n, uint8_t mat, uint32_t c, int sides = 15) {
+  const float sx[4] = {1, -1, -1, 1}, sz[4] = {1, 1, -1, -1};
+  float run = 0;
+  for (int k = 0; k + 1 < n; k++) {
+    const bool soffit = p[k + 1].x > p[k].x + .02f && p[k + 1].y - p[k].y < (p[k + 1].x - p[k].x) * .6f;
+    const float step = len(p[k + 1] - p[k]);
+    for (int i = 0; i < 4; i++) {
+      if (!(sides >> i & 1)) continue;
+      const int j = (i + 1) & 3;
+      auto at = [&](int q, const v2& o) { return F.at(x + sx[q] * (hx + o.x), o.y, z + sz[q] * (hz + o.x)); };
+      F.m->quad(at(i, p[k]), at(j, p[k]), at(j, p[k + 1]), at(i, p[k + 1]), mat, c, {0, run}, {2 * (i & 1 ? hz : hx), run + step}, soffit ? 110 : 255);
+    }
+    run += step;
+  }
+}
+
+static void tgeDoric(const LmF& F, float x, float z, float y, float r, float h, uint32_t c, bool grand) {
+  Mesh& m = *F.m;
+  const v3 foot = F.at(x, y, z);
   if (F.lod) {
-    lmBox(F, x, y, z, r * .85f, h, r * .85f, M_STONE, c);
+    const v2 p[6] = {{r * 1.32f, 0}, {r * 1.25f, r * .45f}, {r, r * .6f}, {r * .84f, h - r * .95f}, {r * 1.2f, h - r * .45f}, {r * 1.2f, h}};
+    m.lathe(foot, p, grand ? 6 : 5, grand ? 12 : 7, M_STONE, c);
     return;
   }
-  Mesh& m = *F.m;
-  const int edges = 40;
-  const float level[6] = {0, .33f, .66f, .92f, .93f, .955f}, girth[6] = {1, .98f, .92f, .85f, .9f, 1.22f};
-  uint32_t first = (uint32_t)m.v.size();
-  for (int k = 0; k < 6; k++)
+  lmBox(F, x, y, z, r * 1.38f, r * .20f, r * 1.38f, M_STONE, shade(c, .96f));
+  const v2 base[9] = {{r * 1.34f, r * .20f}, {r * 1.38f, r * .29f}, {r * 1.32f, r * .39f}, {r * 1.20f, r * .43f}, {r * 1.14f, r * .49f}, {r * 1.20f, r * .55f}, {r * 1.22f, r * .61f}, {r * 1.14f, r * .67f}, {r * 1.02f, r * .69f}};
+  m.lathe(foot, base, 9, grand ? 28 : 16, M_STONE, c);
+  const int flutes = grand ? 20 : 16, cuts = grand ? 6 : 4, edges = flutes * cuts;
+  const float y0 = r * .69f, y1 = h - r * 1.05f;
+  const float level[5] = {0, .30f, .60f, .85f, 1.f}, girth[5] = {1, .985f, .94f, .885f, .85f};
+  const int rings = grand ? 5 : 3;
+  const uint32_t first = (uint32_t)m.v.size();
+  for (int k = 0; k < rings; k++) {
+    const int q = grand ? k : k * 2;
     for (int s = 0; s <= edges; s++) {
-      float a = 2 * PI * s / edges;
-      bool groove = (s & 1) && k < 4;
-      float radius = r * girth[k] * (groove ? .93f : 1.f);
-      v3 n{cosf(a), 0, -sinf(a)};
-      m.vert(F.at(x, y + h * level[k], z) + n * radius, n, M_STONE, c, {a * r, h * level[k]}, groove ? 120 : 255);
+      const float t = (float)(s % cuts) / cuts, a = 2 * PI * (s / cuts + t) / flutes;
+      const float w = clampf((t - .5f) / .42f, -1, 1), dig = sqrtf(std::max(0.f, 1 - w * w));
+      const float radius = r * girth[q] * (1 - .085f * dig);
+      const v3 out = F.r * cosf(a) + F.f * sinf(a), along = F.f * cosf(a) - F.r * sinf(a);
+      const v3 n = norm(out - along * (dig > 0 ? w * .85f : 0.f));
+      m.vert(foot + out * radius + v3{0, y0 + (y1 - y0) * level[q], 0}, n, M_STONE, c, {a * r, y0 + (y1 - y0) * level[q]}, (uint8_t)(255 - 120 * dig));
     }
-  for (int k = 0; k < 5; k++)
+  }
+  for (int k = 0; k + 1 < rings; k++)
     for (int s = 0; s < edges; s++) {
-      uint32_t a = first + k * (edges + 1) + s, b = a + edges + 1;
+      const uint32_t a = first + k * (edges + 1) + s, b = a + edges + 1;
       m.tri(a, a + 1, b + 1);
       m.tri(a, b + 1, b);
     }
-  lmBox(F, x, y + h * .955f, z, r * 1.3f, h * .045f, r * 1.3f, M_STONE, c);
+  const v2 head[10] = {{r * .87f, y1}, {r * .92f, y1 + r * .04f}, {r * .86f, y1 + r * .08f}, {r * .86f, h - r * .72f}, {r * .94f, h - r * .69f}, {r * .94f, h - r * .64f}, {r * 1.0f, h - r * .62f}, {r * 1.14f, h - r * .50f}, {r * 1.22f, h - r * .36f}, {r * 1.20f, h - r * .30f}};
+  m.lathe(foot, head, 10, grand ? 28 : 14, M_STONE, c);
+  if (grand)
+    for (int i = 0; i < 20; i++) {
+      const float a = 2 * PI * i / 20, b = 2 * PI * (i + 1) / 20;
+      auto rim = [&](float t, float rr, float hh) { return foot + F.r * (cosf(t) * rr) + F.f * (sinf(t) * rr) + v3{0, hh, 0}; };
+      relief(m, rim(a, r * 1.03f, h - r * .62f), rim(b, r * 1.03f, h - r * .62f), rim(b, r * 1.27f, h - r * .32f), rim(a, r * 1.27f, h - r * .32f), RL_EGG_DART, tgeTone(c));
+    }
+  lmBox(F, x, y + h - r * .30f, z, r * 1.30f, r * .22f, r * 1.30f, M_STONE, c);
+  lmBox(F, x, y + h - r * .08f, z, r * 1.36f, r * .08f, r * 1.36f, M_STONE, shade(c, 1.04f));
 }
 
-static void tgeHorse(const LmF& F, float x, float y, float z, float s, float turn, float step, uint8_t mat, uint32_t c) {
-  LmF G = lmSub(F, x, y, z, turn);
-  Mesh& m = *F.m;
-  auto P = [&](float a, float b, float d) { return G.at(a * s, b * s, d * s); };
-  auto limb = [&](std::initializer_list<v3> p, std::initializer_list<float> r, int seg) {
-    float radius[8];
-    int n = 0;
-    for (float q : r) radius[n++] = q * s;
-    inLimb(m, p.begin(), radius, n, seg, mat, c);
-  };
-  if (F.lod) {
-    m.box(P(0, 1.35f, 0), {.3f * s, .32f * s, .85f * s}, G.yaw, mat, c);
-    m.box(P(0, 1.95f, .95f), {.16f * s, .5f * s, .25f * s}, G.yaw, mat, c);
-    return;
+// one side of a Doric frieze: triglyph blocks, carved metopes, regulae with guttae below and mutules above
+static void tgeFrieze(const LmF& G, float half, float z, float y, float h, int fields, uint32_t c, bool drops) {
+  Mesh& m = *G.m;
+  const float pitch = 2 * half / (fields + .40f), tw = pitch * .20f, out = .10f;
+  static const int story[8] = {RL_METOPE, 48, 49, RL_METOPE, 49, 48, RL_METOPE, 49};
+  for (int i = 0; i <= fields; i++) {
+    const float x = -half + tw + i * pitch;
+    tgeRelief(G, x - tw, x + tw, y, y + h, z + out, RL_TRIGLYPH, c);
+    if (i < fields) tgeRelief(G, x + tw, x + pitch - tw, y, y + h, z, story[(i * 5 + 1) & 7], shade(c, .97f), (i * 7 & 4) != 0, 235);
+    if (G.lod) continue;
+    for (int e = -1; e <= 1; e += 2) {
+      v3 a = G.at(x + e * tw, y, z), b = G.at(x + e * tw, y, z + out), u{0, h, 0};
+      if (e > 0) m.quad(a, b, b + u, a + u, M_STONE, c, {0, 0}, {out, h}, 170);
+      else m.quad(b, a, a + u, b + u, M_STONE, c, {0, 0}, {out, h}, 170);
+    }
+    if (!drops) continue;
+    lmBox(G, x, y - .22f, z + .09f, tw, .09f, .09f, M_STONE, c);
+    for (int k = 0; k < 6; k++) m.cyl(G.at(x + tw * (k - 2.5f) * .34f, y - .33f, z + .10f), .062f, .042f, .11f, 5, M_STONE, c, false);
   }
-  limb({P(0, 1.38f, -.95f), P(0, 1.42f, -.82f), P(0, 1.40f, -.5f), P(0, 1.32f, -.05f), P(0, 1.36f, .4f), P(0, 1.45f, .7f), P(0, 1.5f, .86f)},
-       {.05f, .27f, .35f, .34f, .35f, .29f, .12f}, 12);
-  limb({P(0, 1.45f, .6f), P(0, 1.78f, .84f), P(0, 2.12f, 1.0f), P(0, 2.34f, 1.06f), P(0, 2.4f, 1.1f)}, {.27f, .22f, .16f, .13f, .05f}, 10);
-  limb({P(0, 2.4f, 1.0f), P(0, 2.34f, 1.12f), P(0, 2.16f, 1.28f), P(0, 1.98f, 1.40f), P(0, 1.93f, 1.43f)}, {.06f, .14f, .115f, .085f, .03f}, 9);
-  limb({P(0, 2.5f, .98f), P(0, 2.34f, .88f), P(0, 2.0f, .74f), P(0, 1.7f, .5f)}, {.03f, .075f, .085f, .03f}, 6);
-  limb({P(0, 1.5f, -.88f), P(0, 1.55f, -1.05f), P(0, 1.25f, -1.25f), P(0, .8f, -1.28f), P(0, .62f, -1.25f)}, {.05f, .08f, .11f, .08f, .02f}, 7);
-  for (int side = -1; side <= 1; side += 2) {
-    float a = side * .17f, lift = (side > 0) == (step > 0) ? 1.f : 0.f;
-    limb({P(a, 1.35f, .52f), P(a, 1.0f, .55f + .25f * lift), P(a, .72f + .2f * lift, .56f + .42f * lift), P(a, .36f + .3f * lift, .54f + .26f * lift), P(a, .1f + .34f * lift, .56f + .2f * lift), P(a, .02f + .32f * lift, .6f + .22f * lift)},
-         {.17f, .12f, .078f, .055f, .06f, .085f}, 7);
-    float push = lift > 0 ? -.18f : .1f;
-    limb({P(a, 1.35f, -.6f), P(a, 1.02f, -.56f + push * .4f), P(a, .74f, -.78f + push), P(a, .4f, -.76f + push), P(a, .1f, -.72f + push), P(a, .01f, -.66f + push)},
-         {.22f, .17f, .095f, .06f, .062f, .088f}, 7);
-    limb({P(side * .06f, 2.42f, 1.02f), P(side * .075f, 2.53f, 1.03f), P(side * .07f, 2.6f, 1.05f)}, {.035f, .035f, .006f}, 5);
-  }
+  if (!G.lod && drops)
+    for (int i = 0; i <= fields * 2; i++) {
+      const float x = -half + tw + i * pitch * .5f;
+      m.quad(G.at(x - tw, y + h + .20f, z + .16f), G.at(x - tw, y + h + .20f, z + .62f), G.at(x + tw, y + h + .20f, z + .62f), G.at(x + tw, y + h + .20f, z + .16f), M_STONE, shade(c, .9f), {0, 0}, {.5f, .8f}, 130);
+      m.quad(G.at(x + tw, y + h + .20f, z + .62f), G.at(x - tw, y + h + .20f, z + .62f), G.at(x - tw, y + h + .30f, z + .62f), G.at(x + tw, y + h + .30f, z + .62f), M_STONE, c, {0, 0}, {.8f, .1f}, 200);
+    }
 }
 
-static void tgeFigure(const LmF& F, float x, float y, float z, float h, uint8_t mat, uint32_t c, bool robe) {
-  Mesh& m = *F.m;
-  const float s = h / 1.8f;
-  const int seg = h < 1.6f ? 6 : 14;
-  auto P = [&](float a, float b, float d) { return F.at(x + a * s, y + b * s, z + d * s); };
-  if (F.lod) {
-    m.box(P(0, .9f, 0), {.2f * s, .9f * s, .16f * s}, F.yaw, mat, c);
-    return;
+static void tgeEntablature(const LmF& F, float x, float z, float hx, float hz, float y, float archi, float frieze, float reach, int nx, int nz, uint32_t c, bool drops) {
+  const v2 beam[6] = {{0, y}, {0, y + archi * .46f}, {.05f, y + archi * .48f}, {.05f, y + archi - .14f}, {.17f, y + archi - .12f}, {.17f, y + archi}};
+  tgeMoulding(F, x, z, hx, hz, F.lod ? beam + 3 : beam, F.lod ? 3 : 6, M_STONE, c);
+  if (F.lod) tgeMoulding(F, x, z, hx, hz, beam, 2, M_STONE, c);
+  const float fy = y + archi, cy = fy + frieze;
+  for (int side = 0; side < 4; side++) {
+    LmF G = lmSub(F, x, 0, z, side * PI * .5f);
+    tgeFrieze(G, side & 1 ? hz : hx, side & 1 ? hx : hz, fy, frieze, side & 1 ? nz : nx, c, drops);
   }
-  if (robe) {
-    v2 skirt[8] = {{.34f * s, 0}, {.33f * s, .12f * s}, {.25f * s, .5f * s}, {.21f * s, .85f * s}, {.17f * s, 1.05f * s}, {.21f * s, 1.3f * s}, {.17f * s, 1.45f * s}, {.06f * s, 1.52f * s}};
-    m.lathe(P(0, 0, 0), skirt, 8, seg, mat, c);
-  } else {
-    for (int side = -1; side <= 1; side += 2) {
-      v3 leg[5] = {P(side * .1f, .95f, 0), P(side * .11f, .52f, .03f), P(side * .12f, .14f, -.02f), P(side * .13f, .05f, .05f), P(side * .14f, .04f, .16f)};
-      float r[5] = {.11f * s, .085f * s, .065f * s, .065f * s, .04f * s};
-      inLimb(m, leg, r, 5, seg / 2 + 1, mat, c);
-    }
-    v2 coat[7] = {{.25f * s, .62f * s}, {.21f * s, .85f * s}, {.17f * s, 1.05f * s}, {.21f * s, 1.28f * s}, {.22f * s, 1.38f * s}, {.15f * s, 1.47f * s}, {.06f * s, 1.52f * s}};
-    m.lathe(P(0, 0, 0), coat, 7, seg, mat, c);
-  }
-  v2 head[7] = {{.055f * s, 1.48f * s}, {.055f * s, 1.55f * s}, {.095f * s, 1.62f * s}, {.105f * s, 1.69f * s}, {.09f * s, 1.76f * s}, {.05f * s, 1.8f * s}, {0, 1.81f * s}};
-  m.lathe(P(0, 0, .01f), head, 7, seg / 2 + 3, mat, c);
-  for (int side = -1; side <= 1; side += 2) {
-    v3 arm[4] = {P(side * .2f, 1.4f, 0), P(side * .28f, 1.13f, .04f), P(side * .24f, .92f, .2f), P(side * .2f, .9f, .28f)};
-    float r[4] = {.075f * s, .06f * s, .045f * s, .04f * s};
-    inLimb(m, arm, r, 4, seg / 2, mat, c);
-  }
-}
-
-static void tgeQuadriga(const LmF& F, float y) {
-  Mesh& m = *F.m;
-  const uint32_t c = tgePatina;
-  lmBox(F, 0, y, .4f, 3.6f, .35f, 2.9f, M_STONE, tgeSand);
-  const float base = y + .35f;
-  const float lane[4] = {-2.55f, -.85f, .85f, 2.55f}, fan[4] = {.16f, .04f, -.04f, -.16f};
-  for (int i = 0; i < 4; i++) tgeHorse(F, lane[i], base, 1.15f, 1.12f, -fan[i], i & 1 ? 1.f : -1.f, M_COPPER, c);
-  if (F.lod) {
-    lmBox(F, 0, base, -1.5f, .8f, 4.6f, .7f, M_COPPER, c);
-    return;
-  }
-  for (int side = -1; side <= 1; side += 2) {
-    v3 hub = F.at(side * 1.05f, base + .72f, -1.35f), ax = F.r * .06f;
-    for (int i = 0; i < 16; i++) {
-      float a = 2 * PI * i / 16, b = 2 * PI * (i + 1) / 16;
-      v3 p = hub + F.f * (cosf(a) * .7f) + v3{0, sinf(a) * .7f, 0}, q = hub + F.f * (cosf(b) * .7f) + v3{0, sinf(b) * .7f, 0};
-      m.tube(p, q, .065f, 6, M_COPPER, c);
-      if (!(i & 1)) m.tube(hub, p, .035f, 5, M_COPPER, c);
-    }
-    m.tube(hub - ax * 3.f, hub + ax * 3.f, .13f, 8, M_COPPER, c);
-  }
-  for (int i = 0; i < 9; i++) {
-    float a = -PI * .5f + PI * i / 8.f, b = -PI * .5f + PI * (i + 1) / 8.f;
-    if (i == 8) break;
-    auto rim = [&](float t, float h) { return F.at(sinf(t) * .85f, base + h, -1.3f + cosf(t) * .75f); };
-    m.quad(rim(b, .5f), rim(a, .5f), rim(a, 1.55f), rim(b, 1.55f), M_COPPER, c, {0, 0}, {.4f, 1});
-    m.quad(rim(a, .5f), rim(b, .5f), rim(b, 1.55f), rim(a, 1.55f), M_COPPER, shade(c, .7f), {0, 0}, {.4f, 1});
-    m.tube(rim(a, 1.55f), rim(b, 1.55f), .05f, 6, M_COPPER, c);
-  }
-  lmBox(F, 0, base + .45f, -1.6f, .8f, .1f, .75f, M_COPPER, c);
-  tgeFigure(F, 0, base + .55f, -1.55f, 2.7f, M_COPPER, c, true);
-  for (int side = -1; side <= 1; side += 2)
-    for (int k = 0; k < 6; k++) {
-      v3 root = F.at(side * .16f, base + 2.65f - k * .1f, -1.85f);
-      v3 tip = F.at(side * (1.0f - k * .06f), base + 3.75f - k * .42f, -2.3f);
-      v3 feather[4] = {root, lerp(root, tip, .4f) + v3{0, .22f, 0}, lerp(root, tip, .8f) + v3{0, .1f, 0}, tip};
-      float r[4] = {.07f, .1f, .08f, .015f};
-      inLimb(m, feather, r, 4, 5, M_COPPER, c);
-    }
-  v3 foot = F.at(.62f, base + .6f, -1.0f), top = F.at(.62f, base + 4.35f, -1.0f);
-  m.tube(foot, top, .045f, 7, M_COPPER, c);
-  for (int i = 0; i < 14; i++) {
-    float a = 2 * PI * i / 14, b = 2 * PI * (i + 1) / 14;
-    v3 mid = top + v3{0, .38f, 0};
-    m.tube(mid + F.r * (cosf(a) * .4f) + v3{0, sinf(a) * .4f, 0}, mid + F.r * (cosf(b) * .4f) + v3{0, sinf(b) * .4f, 0}, .07f, 6, M_COPPER, c);
-  }
-  lmBox(F, .62f, base + 4.45f, -1.0f, .06f, .55f, .05f, M_METAL, rgb(60, 66, 62));
-  lmBox(F, .62f, base + 4.68f, -1.0f, .24f, .1f, .05f, M_METAL, rgb(60, 66, 62));
-  v3 eagle[4] = {F.at(.62f, base + 5.1f, -1.1f), F.at(.62f, base + 5.25f, -1.0f), F.at(.62f, base + 5.42f, -.93f), F.at(.62f, base + 5.45f, -.8f)};
-  float body[4] = {.05f, .13f, .08f, .02f};
-  inLimb(m, eagle, body, 4, 7, M_COPPER, c);
-  for (int side = -1; side <= 1; side += 2) {
-    v3 wing[4] = {F.at(.62f + side * .08f, base + 5.28f, -1.0f), F.at(.62f + side * .35f, base + 5.5f, -1.02f), F.at(.62f + side * .6f, base + 5.48f, -1.05f), F.at(.62f + side * .8f, base + 5.3f, -1.08f)};
-    float r[4] = {.07f, .09f, .07f, .01f};
-    inLimb(m, wing, r, 4, 6, M_COPPER, c);
-  }
+  const v2 crown[10] = {{0, cy}, {.14f, cy}, {.14f, cy + .12f}, {.20f, cy + .28f}, {reach, cy + .24f}, {reach, cy + .56f}, {reach + .06f, cy + .58f}, {reach + .10f, cy + .66f}, {reach + .22f, cy + .80f}, {reach + .22f, cy + .88f}};
+  const v2 crownFar[5] = {{0, cy}, {.14f, cy + .2f}, {reach, cy + .24f}, {reach, cy + .6f}, {reach + .22f, cy + .88f}};
+  tgeMoulding(F, x, z, hx, hz, F.lod ? crownFar : crown, F.lod ? 5 : 10, M_STONE, c);
+  const float X = hx + reach + .22f, Z = hz + reach + .22f;
+  F.m->quad(F.at(x + X, cy + .88f, z + Z), F.at(x - X, cy + .88f, z + Z), F.at(x - X, cy + .88f, z - Z), F.at(x + X, cy + .88f, z - Z), M_STONE, shade(c, .9f), {0, 0}, {2 * X, 2 * Z});
 }
 
 static void tgeGatehouse(const LmF& F, float side) {
-  const float x = side * 25.4f;
+  Mesh& m = *F.m;
+  const float x = side * 25.4f, zc = 8.7f, hx = 5.9f, hz = 14.f, h = 8.f;
   const uint32_t c = tgeSand;
-  lmBox(F, x, 0, 8.7f, 6.2f, .5f, 14.4f, M_STONE, shade(c, .85f));
-  lmBox(F, x, .5f, 8.7f, 4.3f, 8, 12.6f, M_STONE, c);
-  lmBox(F, x, 8.5f, 8.7f, 6.1f, 1.7f, 14.3f, M_STONE, shade(c, 1.02f));
-  lmCornice(F, x, 8.7f, 6.1f, 14.3f, 9.9f, c, M_STONE);
-  lmPediment(F, x, 11.2f, -5.6f, 23.0f, 6.6f, 2.3f, M_COPPER, lmGreen, M_STONE, c);
+  for (int k = 0; k < (F.lod ? 1 : 3); k++) lmBox(F, x, 0, zc, hx + .75f - k * .28f, .17f * (k + 1) + (F.lod ? .34f : 0), hz + .75f - k * .28f, M_STONE, shade(c, .88f + .04f * k));
+  lmBox(F, x, .5f, zc, hx - 1.75f, h, hz - 1.9f, M_STONE, shade(c, .97f));
   for (int i = 0; i < 9; i++)
-    for (int e = -1; e <= 1; e += 2) tgeFlutedColumn(F, x + e * 5.35f, -4.8f + i * 3.37f, .5f, .5f, 8, c);
-  for (int i = 1; i < 3; i++)
-    for (int e = -1; e <= 1; e += 2) tgeFlutedColumn(F, x - 5.35f + i * 3.57f, e > 0 ? 22.2f : -4.8f, .5f, .5f, 8, c);
-  if (!F.lod) {
-    lmArch(F, x, .5f, 21.36f, 1.1f, 4.2f, M_WOOD, rgb(96, 74, 52), M_STONE, c);
-    for (int i = 0; i < 8; i++) lmBox(F, x, 8.75f, 23.1f, 6.1f, .08f, .05f, M_STONE, c);
+    for (int e = -1; e <= 1; e += 2) tgeDoric(F, x + e * (hx - .58f), zc - hz + .6f + i * (2 * hz - 1.2f) / 8, .5f, .48f, h, c, false);
+  for (int i = 1; i < 4; i++)
+    for (int e = -1; e <= 1; e += 2) tgeDoric(F, x - hx + .58f + i * (2 * hx - 1.16f) / 4, zc + e * (hz - .6f), .5f, .48f, h, c, false);
+  m.quad(F.at(x - hx, 8.52f, zc + hz), F.at(x + hx, 8.52f, zc + hz), F.at(x + hx, 8.52f, zc - hz), F.at(x - hx, 8.52f, zc - hz), M_STONE, c, {0, 0}, {2 * hx, 2 * hz}, 150);
+  tgeEntablature(F, x, zc, hx, hz, 8.5f, .75f, .85f, .55f, 8, 20, c, false);
+  const float top = 8.5f + .75f + .85f + .88f, X = hx + .77f, Z = hz + .77f, rise = 2.35f;
+  for (int e = -1; e <= 1; e += 2) {
+    LmF G = lmSub(F, x, 0, zc, e > 0 ? 0 : PI);
+    m.quad(G.at(X, top - .02f, Z - .42f), G.at(-X, top - .02f, Z - .42f), G.at(0, top + rise + .1f, Z - .42f), G.at(0, top + rise + .1f, Z - .42f), M_STONE, shade(c, .95f), {0, 0}, {2 * X, rise}, 215);
+    if (!F.lod) tgeRelief(G, -.95f, .95f, top + .10f, top + 1.7f, Z - .37f, RL_TROPHY, c);
+    for (int s = -1; s <= 1; s += 2) {
+      const v2 rake[4] = {{-.42f, -.02f}, {-.10f, .02f}, {-.10f, .24f}, {.05f, .42f}};
+      for (int k = 0; k < 3; k++) {
+        v3 a = G.at(s * X, top + rake[k].y, Z + rake[k].x), b = G.at(0, top + rise + rake[k].y, Z + rake[k].x), d = G.at(s * X, top + rake[k + 1].y, Z + rake[k + 1].x), q = G.at(0, top + rise + rake[k + 1].y, Z + rake[k + 1].x);
+        if (s > 0) m.quad(a, b, q, d, M_STONE, c, {0, 0}, {X, .3f}, k ? 255 : 120);
+        else m.quad(b, a, d, q, M_STONE, c, {0, 0}, {X, .3f}, k ? 255 : 120);
+      }
+    }
+    if (!F.lod) {
+      LmF D = lmSub(F, x, .5f, zc, e > 0 ? 0 : PI);
+      const float w = hz - 1.9f;
+      lmBox(D, 0, 0, w, 1.35f, 4.5f, .16f, M_STONE, c);
+      lmBox(D, 0, 4.5f, w + .1f, 1.75f, .30f, .32f, M_STONE, shade(c, 1.04f));
+      tgeRelief(D, -1.05f, 1.05f, .05f, 4.1f, w + .21f, RL_DOOR, rgb(112, 84, 56));
+      tgeReliefRow(D, -1.3f, 1.3f, 4.16f, 4.46f, w + .21f, RL_EGG_DART, c);
+      for (int s = -1; s <= 1; s += 2) tgeRelief(D, s * 2.7f - .75f, s * 2.7f + .75f, 4.9f, 6.4f, w + .05f, RL_ROUNDEL, c);
+    }
   }
-  lmSolid(F, x, 8.7f, 5.8f, 14, 0, 13);
+  for (int s = -1; s <= 1; s += 2) {
+    LmF G = lmSub(F, x, 0, zc, s * PI * .5f);
+    const float slope = hypotf(X + .05f, rise);
+    m.quad(G.at(Z, top + .42f, X + .05f), G.at(-Z, top + .42f, X + .05f), G.at(-Z, top + rise + .42f, 0), G.at(Z, top + rise + .42f, 0), M_COPPER, lmGreen, {0, 0}, {2 * Z, slope});
+    m.quad(G.at(Z, top, X), G.at(-Z, top, X), G.at(-Z, top + .42f, X + .05f), G.at(Z, top + .42f, X + .05f), M_STONE, c, {0, 0}, {2 * Z, .4f});
+    if (F.lod) continue;
+    for (int i = 0; i <= 18; i++) {
+      const float q = -Z + .3f + i * (2 * Z - .6f) / 18;
+      m.tube(G.at(q, top + .44f, X + .02f), G.at(q, top + rise + .44f, 0), .045f, 3, M_COPPER, shade(lmGreen, .86f));
+    }
+    for (int i = 0; i < 8; i++) {
+      const float q = zc * 0 - hz + 2.35f + (i + .5f) * (2 * hz - 4.7f) / 8, w = hx - 1.75f;
+      lmBox(G, q, 1.6f, w, .82f, .16f, .18f, M_STONE, c);
+      lmBox(G, q, 4.75f, w, .86f, .20f, .22f, M_STONE, shade(c, 1.03f));
+      tgeRelief(G, q - .62f, q + .62f, 1.76f, 4.75f, w + .05f, RL_SASH, rgb(206, 214, 220));
+    }
+  }
+  lmSolid(F, x, zc, hx - .3f, hz - .3f, 0, 13);
+}
+
+// a raised stone frame round a sunk panel
+static void tgeFramed(const LmF& G, float x, float y, float hw, float hh, float z, uint32_t c) {
+  for (int e = -1; e <= 1; e += 2) {
+    lmBox(G, x, y + e * (hh + .07f) - .09f, z, hw + .18f, .18f, .13f, M_STONE, shade(c, 1.04f));
+    lmBox(G, x + e * (hw + .07f), y - hh, z, .09f, 2 * hh, .10f, M_STONE, c);
+  }
 }
 
 static void tgeGate(LmF& F) {
@@ -195,57 +215,89 @@ static void tgeGate(LmF& F) {
   const uint32_t c = tgeSand;
   const float columnX[6] = {-14.8f, -9.25f, -3.7f, 3.7f, 9.25f, 14.8f};
   const float shaft = 13.5f;
-  for (float x : columnX) {
-    for (int e = -1; e <= 1; e += 2) {
-      lmBox(F, x, 0, e * 4.55f, 1.2f, .3f, 1.2f, M_STONE, shade(c, .85f));
-      tgeFlutedColumn(F, x, e * 4.55f, .3f, .87f, shaft - .3f, c);
+  for (int n = 0; n < 6; n++) {
+    const float x = columnX[n];
+    for (int e = -1; e <= 1; e += 2) tgeDoric(F, x, e * 4.62f, .06f, .87f, shaft - .06f, c, true);
+    lmBox(F, x, 0, 0, .70f, shaft, 3.45f, M_STONE, c);
+    if (!F.lod) {
+      lmBox(F, x, 0, 0, .80f, .62f, 3.55f, M_STONE, shade(c, .92f));
+      lmBox(F, x, .62f, 0, .75f, .10f, 3.50f, M_STONE, c);
+      lmBox(F, x, 12.55f, 0, .78f, .22f, 3.53f, M_STONE, c);
+      lmBox(F, x, 13.1f, 0, .84f, .40f, 3.60f, M_STONE, c);
+      for (int e = -1; e <= 1; e += 2) {
+        LmF G = lmSub(F, x, 0, 0, e * PI * .5f);
+        if (G.f.x * F.r.x + G.f.z * F.r.z > 0 ? n == 5 : n == 0) {   // the outer walls hold Mars and Minerva
+          lmBox(G, 0, 3.0f, .70f, 1.75f, .34f, .75f, M_STONE, shade(c, 1.03f));
+          lmBox(G, 0, 2.55f, .70f, 1.35f, .45f, .45f, M_STONE, c);
+          lmArch(G, 0, 3.34f, .80f, 1.35f, 4.6f, M_PLASTER, shade(c, .52f), M_STONE, shade(c, 1.04f));
+          lmStatue(G, 0, 3.36f, 1.05f, 3.3f, tgeTone(shade(c, 1.1f)), n ? ST_ATHENA : ST_WARRIOR);
+          continue;
+        }
+        tgeReliefRow(G, -3.4f, 3.4f, 12.78f, 13.08f, .75f, RL_MEANDER, c);
+        tgeFramed(G, 0, 6.55f, 2.35f, .78f, .72f, c);
+        for (int k = -1; k <= 1; k++) tgeRelief(G, k * 1.5f - .75f, k * 1.5f + .75f, 5.82f, 7.28f, .76f, 48 + ((n * 2 + k + 1 + (e > 0)) & 3), shade(c, .97f), (n + k) & 1);
+        tgeRelief(G, -1.45f, 1.45f, 8.5f, 10.5f, .76f, RL_ROUNDEL, c, n & 1);
+      }
     }
-    lmBox(F, x, 0, 0, .72f, shaft, 3.6f, M_STONE, c);
-    if (!F.lod)
-      for (int e = -1; e <= 1; e += 2)
-        for (int k = 0; k < 4; k++) lmBox(F, x + e * .73f, 6.2f, -2.4f + k * 1.6f, .04f, 1.3f, .62f, M_STONE, shade(c, .9f));
     lmSolid(F, x, 0, 1.0f, 5.5f, 0, shaft);
   }
-  lmBox(F, 0, shaft, 0, 16.1f, 1.45f, 5.5f, M_STONE, c);
-  lmBox(F, 0, shaft + 1.45f, 0, 16.25f, .18f, 5.65f, M_STONE, shade(c, 1.05f));
-  lmBox(F, 0, shaft + 1.63f, 0, 16.0f, 1.55f, 5.4f, M_STONE, shade(c, .9f));
-  lmBox(F, 0, shaft + 3.18f, 0, 16.75f, .5f, 6.2f, M_STONE, shade(c, 1.04f));
-  if (!F.lod) {
-    for (int e = -1; e <= 1; e += 2)
-      for (int i = 0; i < 24; i++) {
-        float x = -15.7f + i * 31.4f / 23;
-        for (int k = -1; k <= 1; k++) lmBox(F, x + k * .2f, shaft + 1.63f, e * 5.45f, .075f, 1.5f, .09f, M_STONE, c);
-        lmBox(F, x, shaft + 3.0f, e * 5.75f, .32f, .18f, .4f, M_STONE, shade(c, .95f));
-        if (i < 23) tgeFigure(lmSub(F, 0, 0, 0, e > 0 ? 0 : PI), e * (x + .68f), shaft + 1.72f, 5.4f, 1.3f, M_STONE, c, (i & 1) != 0);
+  // ceilings: cross beams on the columns and three lanes of deep coffers between them
+  for (int n = 0; n < 5; n++) {
+    const float x0 = columnX[n] + .70f, x1 = columnX[n + 1] - .70f;
+    const int across = n == 2 ? 5 : 3, deep = 7;
+    if (F.lod) {
+      m.quad(F.at(x0, shaft, 5.4f), F.at(x1, shaft, 5.4f), F.at(x1, shaft, -5.4f), F.at(x0, shaft, -5.4f), M_STONE, shade(c, .8f), {0, 0}, {x1 - x0, 11});
+      continue;
+    }
+    for (int i = 0; i < across; i++)
+      for (int k = 0; k < deep; k++) {
+        const float a = lerp(x0, x1, (float)i / across), b = lerp(x0, x1, (i + 1.f) / across), p = lerp(-3.75f, 3.75f, (float)k / deep), q = lerp(-3.75f, 3.75f, (k + 1.f) / deep);
+        relief(m, F.at(b, shaft + .12f, p), F.at(a, shaft + .12f, p), F.at(a, shaft + .12f, q), F.at(b, shaft + .12f, q), RL_COFFER, tgeTone(c), 215);
       }
-    for (int side = 0; side < 4; side++) {
-      LmF G = lmSub(F, 0, 0, 0, side * PI * .5f);
-      if (side & 1)
-        for (int i = 0; i < 9; i++)
-          for (int k = -1; k <= 1; k++) lmBox(G, -4.9f + i * 1.22f + k * .2f, shaft + 1.63f, 16.05f, .075f, 1.5f, .09f, M_STONE, c);
+    for (int e = -1; e <= 1; e += 2) {
+      lmBox(F, (x0 + x1) * .5f, shaft, e * 4.62f, (x1 - x0) * .5f, .20f, .86f, M_STONE, c);
+      LmF G = lmSub(F, (x0 + x1) * .5f, 0, 0, 0);
+      const float w = (x1 - x0) * .5f, z = e * 3.72f;
+      if (e < 0) tgeReliefRow(G, -w, w, shaft - .02f, shaft + .14f, z, RL_EGG_DART, c);
+      else tgeReliefRow(lmSub(G, 0, 0, 0, PI), -w, w, shaft - .02f, shaft + .14f, -z, RL_EGG_DART, c);
     }
   }
-  lmBox(F, 0, 17.18f, 0, 15.2f, .7f, 5.1f, M_STONE, c);
-  lmBox(F, 0, 17.88f, 0, 11.6f, .55f, 4.8f, M_STONE, c);
-  lmBox(F, 0, 18.43f, 0, 9.0f, 1.6f, 4.4f, M_STONE, c);
-  lmBox(F, 0, 20.03f, 0, 9.35f, .32f, 4.75f, M_STONE, shade(c, 1.05f));
-  if (!F.lod) {
-    LmF back = lmSub(F, 0, 0, 0, PI);
-    for (int i = 0; i < 21; i++) {
-      float x = -8.2f + i * .82f;
-      tgeFigure(F, x, 18.5f, 4.42f, 1.42f + .1f * (i % 3), M_STONE, c, i % 3 != 1);
-      if (i % 2 == 0) tgeFigure(back, x, 18.5f, 4.42f, 1.4f, M_STONE, c, true);
+  tgeEntablature(F, 0, 0, 16.0f, 5.55f, shaft, 1.42f, 1.42f, .82f, 16, 5, c, true);
+  const float roof = shaft + 1.42f + 1.42f + .88f;
+  // the stepped attic climbs towards the relief block that carries the Quadriga
+  const float stepX[4] = {15.4f, 13.3f, 11.2f, 9.2f}, stepH = .66f;
+  for (int k = 0; k < 4; k++) {
+    lmBox(F, 0, roof + k * stepH, 0, stepX[k], stepH, 5.0f - .12f * k, M_STONE, shade(c, 1 - .015f * k));
+    if (!F.lod) {
+      const v2 lip[4] = {{0, roof + (k + 1) * stepH - .16f}, {.10f, roof + (k + 1) * stepH - .13f}, {.10f, roof + (k + 1) * stepH - .03f}, {0, roof + (k + 1) * stepH + .01f}};
+      tgeMoulding(F, 0, 0, stepX[k], 5.0f - .12f * k, lip, 4, M_STONE, shade(c, 1.03f));
     }
   }
-  tgeQuadriga(F, 20.35f);
+  const float ax = 7.6f, az = 5.15f, ab = roof, at = 20.0f;
+  lmBox(F, 0, ab, 0, ax, at - ab, az, M_STONE, c);
+  const v2 plinth[5] = {{.16f, ab}, {.16f, ab + .42f}, {.10f, ab + .52f}, {.05f, ab + .56f}, {0, ab + .60f}};
+  tgeMoulding(F, 0, 0, ax, az, plinth, 5, M_STONE, c);
+  const v2 cap[9] = {{0, at - .34f}, {.10f, at - .30f}, {.12f, at - .20f}, {.34f, at - .16f}, {.34f, at + .06f}, {.40f, at + .10f}, {.50f, at + .22f}, {.50f, at + .30f}, {0, at + .34f}};
+  tgeMoulding(F, 0, 0, ax, az, cap, 9, M_STONE, shade(c, 1.03f));
+  m.quad(F.at(ax, at + .34f, az), F.at(-ax, at + .34f, az), F.at(-ax, at + .34f, -az), F.at(ax, at + .34f, -az), M_STONE, shade(c, .92f), {0, 0}, {2 * ax, 2 * az});
+  static const int pageant[10] = {RL_FIGURES, RL_HORSES, 52, RL_FIGURES2, RL_FIGURES, 52, RL_HORSES, RL_FIGURES2, RL_FIGURES, RL_FIGURES2};
+  for (int e = 0; e < 2; e++) {
+    LmF G = lmSub(F, 0, 0, 0, e * PI);
+    const float y0 = ab + .72f, y1 = at - .50f, w = 1.18f;
+    tgeFramed(G, 0, (y0 + y1) * .5f, 5 * w, (y1 - y0) * .5f, az, c);
+    for (int i = 0; i < 10; i++) tgeRelief(G, (i - 5) * w, (i - 4) * w, y0, y1, az + .06f, pageant[(i + e * 3) % 10], c);
+  }
+  lmBox(F, 0, 20.3f, 0, 5.2f, .42f, 4.6f, M_STONE, tgeSand);
+  statuePut(ST_QUADRIGA, F.at(0, 20.7f, .4f), F.yaw, 1.75f, rgb(206, 240, 226));
   for (int side = -1; side <= 1; side += 2) tgeGatehouse(F, (float)side);
-  for (int i = 0; i < 5; i++) {
-    float x = -12.f + i * 6.f;
-    lmFlood(F, x, 1.2f, 9.5f, 7, 17);
-    lmFlood(F, x, 1.2f, -9.5f, 7, 17);
-    if (i & 1) lmFlood(F, x * .6f, 21.6f, 7.2f, 8, 13);
+  for (int i = 0; i < 6; i++) {
+    lmFlood(F, columnX[i], 1.0f, 8.6f, 9, 17);
+    lmFlood(F, columnX[i], 1.0f, -8.6f, 9, 17);
   }
-  lmFlood(F, 0, 10, 0, 5, 14);
+  for (int i = 0; i < 5; i++) lmFlood(F, (columnX[i] + columnX[i + 1]) * .5f, 5, 0, 5, 12);
+  for (int i = -1; i <= 1; i++) lmFlood(F, i * 6.f, 16.8f, 8.4f, 6, 10);
+  for (int e = -1; e <= 1; e += 2) lmFlood(F, e * 3.6f, 21.8f, 8.2f, 13, 13, LK_SHOP, {1, .88f, .70f});
+  for (int side = -1; side <= 1; side += 2) lmFlood(F, side * 25.4f, 2.5f, 25.5f, 6, 14);
   if (!F.lod)
     for (int k = 0; k < 2; k++) {
       float z0 = k ? -5.5f : 5.5f, z1 = k ? -24.f : 100.f;
@@ -253,6 +305,11 @@ static void tgeGate(LmF& F) {
       if (k) m.quad(b, a, e, d, M_GRANITE, tgeGranite, {0, 0}, {6, 18.5f});
       else m.quad(a, b, d, e, M_GRANITE, tgeGranite, {0, 0}, {6, 94.5f});
     }
+}
+
+// a Corinthian capital: carved faces around the bell of a plain shaft
+static void tgeCapital(const LmF& F, float x, float y, float z, float hw, float h, uint32_t c, int sides) {
+  for (int k = 0; k < sides; k++) tgeRelief(lmSub(F, x, 0, z, (k == 3 ? 2 : k == 2 ? -1 : k) * PI * .5f), -hw, hw, y, y + h, hw * .79f, RL_COR_CAPITAL, c);
 }
 
 static void tgeReichstagBays(const LmF& G, float x0, float x1, float z, int bays) {
@@ -275,12 +332,15 @@ static void tgeReichstagBays(const LmF& G, float x0, float x1, float z, int bays
     tgeFaceQuad(G, x - w * .19f, x + w * .19f, 17.6f, 20.4f, z + .08f, M_WINDOW, 0xffffffff);
     lmBox(G, x, 17.2f, z + .2f, w * .24f, .3f, .22f, M_STONE, c);
     lmColumn(G, x0 + w * i, 6.6f, z + .5f, .52f, 14.6f, M_STONE, shade(c, 1.03f), false);
+    tgeCapital(G, x0 + w * i, 19.62f, z + .5f, .74f, 1.30f, c, 3);
+    tgeRelief(G, x - .55f, x + .55f, 15.75f, 16.95f, z + .34f, RL_MASK, c);
+    tgeReliefRow(G, x - w * .24f, x + w * .24f, 17.22f, 17.48f, z + .46f, RL_MEANDER, c);
   }
   if (!G.lod) lmColumn(G, x1, 6.6f, z + .5f, .52f, 14.6f, M_STONE, shade(c, 1.03f), false);
 }
 
 static void tgeFlagpole(const LmF& F, float x, float y, float z, float h, int pattern) {
-  static const uint32_t stripes[3][3] = {{rgb(28, 28, 30), rgb(200, 30, 36), rgb(244, 196, 40)}, {rgb(30, 62, 150), rgb(30, 62, 150), rgb(30, 62, 150)}, {rgb(28, 28, 30), rgb(200, 30, 36), rgb(244, 196, 40)}};
+  static const uint32_t stripes[3][3] = {{rgb(28, 28, 30), rgb(200, 30, 36), rgb(244, 196, 40)}, {rgb(0, 78, 150), rgb(0, 78, 150), rgb(0, 78, 150)}, {rgb(28, 28, 30), rgb(200, 30, 36), rgb(244, 196, 40)}};
   Mesh& m = *F.m;
   m.cyl(F.at(x, y, z), .11f, .05f, h, F.lod ? 4 : 8, M_FLAT, rgb(236, 236, 236), false);
   const float width = h * .42f, height = width * .6f;
@@ -294,6 +354,13 @@ static void tgeFlagpole(const LmF& F, float x, float y, float z, float h, int pa
       v3 a = cloth(u0, v1), b = cloth(u1, v1), c = cloth(u1, v0), d = cloth(u0, v0);
       m.quad(a, b, c, d, M_FABRIC, stripes[pattern][s], {0, 0}, {.4f, .4f});
       m.quad(b, a, d, c, M_FABRIC, stripes[pattern][s], {0, 0}, {.4f, .4f});
+    }
+  if (pattern == 1 && !F.lod)
+    for (int i = 0; i < 12; i++) {   // the ring of stars
+      const float t = 2 * PI * i / 12, r = height * .035f;
+      const v3 p = cloth(.5f + cosf(t) * .2f, .5f + sinf(t) * .33f), x = F.r * r, y{0, r, 0}, z = F.f * .05f;
+      m.quad(p - x - y + z, p + x - y + z, p + x + y + z, p - x + y + z, M_FABRIC, rgb(250, 208, 40), {0, 0}, {.1f, .1f});
+      m.quad(p + x - y - z, p - x - y - z, p - x + y - z, p + x + y - z, M_FABRIC, rgb(250, 208, 40), {0, 0}, {.1f, .1f});
     }
 }
 
@@ -356,6 +423,23 @@ static void tgeDomeOfGlass(const LmF& F, float y) {
   lmFlood(F, 0, y + 16, 0, 12, 24, LK_LAMP, {1, .82f, .56f});
 }
 
+// the crowned turrets beside the portico
+static void tgePinnacle(const LmF& F) {
+  const uint32_t c = tgeStone;
+  lmBox(F, 0, 0, 0, 2.5f, 3.9f, 2.5f, M_STONE, c);
+  lmCornice(F, 0, 0, 2.5f, 2.5f, 3.6f, c, M_STONE);
+  const v2 body[12] = {{1.9f, 4.7f}, {1.9f, 5.3f}, {1.5f, 5.6f}, {1.4f, 8.0f}, {1.75f, 8.3f}, {1.75f, 8.6f}, {1.1f, 8.9f}, {1.0f, 9.5f}, {1.35f, 9.9f}, {1.3f, 10.5f}, {.6f, 11.1f}, {0, 11.5f}};
+  F.m->lathe(F.at(0, 0, 0), body, 12, F.lod ? 8 : 20, M_STONE, c);
+  for (int k = 0; k < 4; k++) {
+    LmF G = lmSub(F, 0, 0, 0, k * PI * .5f);
+    lmStatue(G, 1.75f, 4.95f, 1.75f, 2.9f, tgeTone(c), k & 1 ? ST_WARRIOR : ST_GODDESS);
+    if (F.lod) continue;
+    tgeRelief(G, -1.6f, 1.6f, .3f, 3.4f, 2.55f, k & 1 ? RL_EAGLE : RL_TROPHY, c);
+    tgeRelief(G, -.8f, .8f, 5.9f, 7.9f, 1.52f, RL_CARTOUCHE, c);
+    tgeRelief(G, -.9f, .9f, 9.6f, 10.7f, 1.36f, RL_CROWN, c);
+  }
+}
+
 static void tgeReichstag(LmF& F) {
   Mesh& m = *F.m;
   const uint32_t c = tgeStone;
@@ -389,13 +473,16 @@ static void tgeReichstag(LmF& F) {
         tgeFaceQuad(G, k * 4.2f - 1.0f, k * 4.2f + 1.0f, 31.6f, 35.2f, 7.5f, M_WINDOW, 0xffffffff);
         if (!F.lod) lmBox(G, k * 4.2f + 2.1f, 30.6f, 7.45f, .4f, 5.6f, .3f, M_STONE, shade(c, 1.04f));
       }
-      tgeFigure(G, 6.2f, 37.9f, 6.2f, 3.2f, M_STONE, c, true);
+      lmBox(G, 6.1f, 39.1f, 6.1f, 1.f, .9f, 1.f, M_STONE, shade(c, 1.03f));
+      lmStatue(G, 6.1f, 40.0f, 6.1f, 3.6f, tgeTone(c), side & 1 ? ST_GODDESS : ST_WARRIOR);
     }
     tgeFlagpole(F, x, 39.1f, z, 10, i == 2 ? 1 : 0);
   }
   const float portico = 51.5f;
   lmBox(F, 0, 0, 47.5f, 15, 4.5f, 5, M_STONE, shade(c, .86f));
   for (int i = 0; i < 6; i++) lmColumn(F, -12.25f + i * 4.9f, 4.5f, portico - .6f, .95f, 15, M_STONE, shade(c, 1.03f), false);
+  if (!F.lod)
+    for (int i = 0; i < 6; i++) tgeCapital(F, -12.25f + i * 4.9f, 16.68f, portico - .6f, 1.36f, 2.32f, c, 4);
   lmBox(F, 0, 19.5f, 47.8f, 14.4f, 1.0f, 4.7f, M_STONE, c);
   lmBox(F, 0, 20.5f, 47.8f, 14.2f, 1.9f, 4.5f, M_STONE, shade(c, 1.02f));
   lmCornice(F, 0, 47.8f, 14.2f, 4.5f, 22.1f, c, M_STONE);
@@ -403,9 +490,25 @@ static void tgeReichstag(LmF& F) {
   tgeFaceQuad(F, -14, 14, 4.5f, 19.5f, 43.06f, M_STONE, shade(c, .5f));
   textMesh(m, F.at(0, 21.45f, 52.36f), F.f, 1.25f, rgb(64, 54, 42), "DEM DEUTSCHEN VOLKE", M_FLAT, 25);
   if (!F.lod) {
-    for (int i = -5; i <= 5; i++) tgeFigure(F, i * 1.75f, 23.6f, 52.5f, 3.9f - abs(i) * .5f, M_STONE, c, i & 1);
+    tgeRelief(F, -1.35f, 1.35f, 23.6f, 27.2f, 52.7f, RL_CARTOUCHE, c);
+    for (int e = -1; e <= 1; e += 2)
+      for (int i = 0; i < 4; i++) tgeRelief(F, e * (2.5f + i * 2.3f) - 1.15f, e * (2.5f + i * 2.3f) + 1.15f, 23.6f, 27.1f - i * .82f, 52.6f, i & 1 ? RL_FIGURES2 : RL_FIGURES, shade(c, .86f), e > 0);
     for (int k = -1; k <= 1; k++) lmArch(F, k * 4.9f, 4.5f, 43.4f, 1.5f, 9, M_WINDOW, 0xffffffff, M_STONE, c);
+    tgeReliefRow(F, -14.2f, 14.2f, 20.0f, 20.44f, 52.56f, RL_EGG_DART, c);
+    tgeReliefRow(F, -14, 14, 13.9f, 14.9f, 43.14f, RL_GARLAND, shade(c, .66f));
+    for (int e = -1; e <= 1; e += 2) tgeRelief(F, e * 9.8f - 1.5f, e * 9.8f + 1.5f, 8, 11, 43.14f, RL_EAGLE, shade(c, .70f));
+    for (int i = 0; i < 9; i++)
+      for (int k = 0; k < 3; k++) {
+        const float a = -14 + i * 28.f / 9, b = a + 28.f / 9, p = 43.3f + k * 2.9f, q = p + 2.9f;
+        relief(m, F.at(b, 19.44f, p), F.at(a, 19.44f, p), F.at(a, 19.44f, q), F.at(b, 19.44f, q), RL_COFFER, tgeTone(c), 200);
+      }
+    for (int e = -1; e <= 1; e += 2) {
+      tgeReliefRow(F, e > 0 ? 15 : -50.5f, e > 0 ? 50.5f : -15, 20.75f, 21.4f, 43.3f, RL_LEAF_BAND, c);
+      for (int f = 0; f < 2; f++) tgeReliefRow(lmSub(F, 0, 0, 0, f ? PI : 0), f == (e > 0) ? -50.5f : 15, f == (e > 0) ? -15 : 50.5f, roof + 1.45f, roof + 2.75f, f ? -42.3f : 42.4f, RL_BALUSTER, c);
+    }
   }
+  ldGable(F, 0, 23.42f, 52.95f, 15, 5.2f, c);
+  for (int e = -1; e <= 1; e += 2) tgePinnacle(lmSub(F, e * 17.9f, roof + 1.4f, 40.4f, 0));
   const int steps = F.lod ? 4 : 18;
   for (int i = 0; i < steps; i++) {
     float h = 4.5f * (steps - i) / (steps + 1), z = 52.5f + 11.f * i / steps, d = 11.f / steps;
@@ -434,9 +537,10 @@ static void tgeFieldOfStelae(Mesh& m, v2 lo, v2 hi, int lod) {
     const Bld& b = gMap.b[id];
     v2 c = (b.p[0] + b.p[1] + b.p[2] + b.p[3]) * .25f;
     if (c.x < lo.x || c.x >= hi.x || c.y < lo.y || c.y >= hi.y) continue;
-    const float inX = saturate(std::min(c.x - 1488, 1652 - c.x) / 62), inZ = saturate(std::min(c.y + 60, 92 - c.y) / 62);
-    const float wave = .5f + .5f * sinf(c.x * .083f + 1.1f * sinf(c.y * .057f)) * cosf(c.y * .071f + .7f);
-    const uint32_t seed = hash2((int)(c.x * 8), (int)(c.y * 8));
+    const v2 q = c - tgeO;
+    const float inX = saturate(std::min(q.x - 1488, 1652 - q.x) / 62), inZ = saturate(std::min(q.y + 60, 92 - q.y) / 62);
+    const float wave = .5f + .5f * sinf(q.x * .083f + 1.1f * sinf(q.y * .057f)) * cosf(q.y * .071f + .7f);
+    const uint32_t seed = hash2((int)(q.x * 8), (int)(q.y * 8));
     const float jitter = (seed & 255) / 255.f;
     const float rise = powf(std::min(inX, inZ), .72f);
     const float h = clampf(.2f + rise * (2.3f + 1.75f * wave) + jitter * .5f * rise, .2f, 4.7f);
@@ -552,13 +656,8 @@ static void tgeEhrenmal(LmF& F) {
   lmBox(F, 0, base + 9.6f, -1.4f, 2.6f, .5f, 2.4f, M_GRANITE, shade(c, 1.05f));
   lmBox(F, 0, base + 10.1f, -1.4f, 1.5f, .9f, 1.5f, M_GRANITE, c);
   lmSolid(F, 0, -1.4f, 2.3f, 2.1f, 0, 11);
-  tgeFigure(F, 0, base + 11.f, -1.4f, 8, M_COPPER, tgeBronze, false);
+  lmStatue(F, 0, base + 11.f, -1.4f, 8, tgeBronze, ST_WARRIOR);
   if (!F.lod) {
-    m.tube(F.at(.75f, base + 11.8f, -1.2f), F.at(1.0f, base + 17.6f, -1.6f), .12f, 7, M_COPPER, tgeBronze);
-    v2 helmet[4] = {{.62f, 0}, {.6f, .16f}, {.42f, .46f}, {0, .58f}};
-    m.lathe(F.at(0, base + 18.45f, -1.35f), helmet, 4, 14, M_COPPER, tgeBronze);
-    v2 cape[4] = {{1.5f, 2.2f}, {1.25f, 4.0f}, {1.05f, 5.8f}, {.5f, 6.8f}};
-    m.lathe(F.at(0, base + 11.f, -1.65f), cape, 4, 16, M_COPPER, tgeBronze);
     v2 wreath[5] = {{.95f, 0}, {1.02f, .1f}, {.95f, .2f}, {.7f, .24f}, {.65f, .1f}};
     m.lathe(F.at(0, base, 4.2f), wreath, 5, 20, M_CLOTH, rgb(60, 92, 48));
     m.box(F.at(0, base + 6.4f, .75f), {1.3f, .8f, .05f}, F.yaw, M_METAL, rgb(170, 136, 74));
@@ -919,21 +1018,18 @@ static void tgePlinthStatue(LmF& F) {
   lmBox(F, 0, .35f, 0, 1.5f, .5f, 1.5f, M_STONE, marble);
   lmBox(F, 0, .85f, 0, 1.1f, 2.2f, 1.1f, M_STONE, marble);
   lmBox(F, 0, 3.05f, 0, 1.3f, .25f, 1.3f, M_STONE, marble);
-  tgeFigure(F, 0, 3.3f, 0, 2.75f, M_STONE, marble, false);
-  if (!F.lod)
-    for (int i = 0; i < 3; i++) {
-      LmF G = lmSub(F, 0, 0, 0, i * 2 * PI / 3);
-      tgeFigure(G, 0, .85f, 1.5f, 1.35f, M_STONE, marble, true);
-    }
+  lmStatue(F, 0, 3.3f, 0, 2.75f, marble, ST_SCHOLAR);
+  static const uint8_t arts[3] = {ST_MUSE, ST_SEATED, ST_ANGEL};
+  for (int i = 0; i < 3; i++) lmStatue(lmSub(F, 0, 0, 0, i * 2 * PI / 3), 0, .85f, 1.55f, 1.5f, marble, arts[i]);
   lmSolid(F, 0, 0, 1.6f, 1.6f, 0, 6);
 }
 
 static void tgeAvenueLamps(Mesh& m, v2 lo, v2 hi, int lod) {
-  const v2 along{.9935f, -.1141f}, side{.1141f, .9935f}, gate{1504.1f, -251.5f};
+  const v2 along{.9935f, -.1141f}, side{.1141f, .9935f}, gate = v2{1504.1f, -251.5f} + tgeO;
   for (int i = 2; i < 24; i++)
     for (int e = -1; e <= 1; e += 2) {
       v2 p = gate - along * (i * 32.f) + side * (e * 20.5f);
-      if (p.x < 746 || p.x < lo.x || p.x >= hi.x || p.y < lo.y || p.y >= hi.y) continue;
+      if (p.x < 746 + tgeO.x || p.x < lo.x || p.x >= hi.x || p.y < lo.y || p.y >= hi.y) continue;
       LmF F;
       F.m = &m;
       F.o = {p.x, 0, p.y};
@@ -984,21 +1080,6 @@ struct TgeTower {
 };
 static const TgeTower tgeTowers[] = {{"Adlon Kempinski", &TgeState::adlon}, {"Philharmonie", &TgeState::philharmonie}, {"Kammermusiksaal", &TgeState::kammermusik}, {"Kollhoff-Tower", &TgeState::kollhoff}, {"Bahntower", &TgeState::bahntower}};
 
-static void tgeGrandHotel(Mesh& m, const Bld& b, int lod) {
-  lmExtrude(m, b.p, b.n, 0, 6.2f, M_STONE, shade(tgeSand, .92f), M_ROOF_BITUMEN, lmWhite, 1, 4.2f, lod, .5f, .72f);
-  lmExtrude(m, b.p, b.n, 6.2f, 23, M_PLASTER, rgb(240, 224, 178), M_COPPER, lmGreen, 4, 3.6f, lod, .4f, .62f, rgb(236, 230, 214));
-  std::vector<v2> deck = tgeInset(b, 3);
-  for (int i = 0; i < b.n; i++) {
-    const int j = (i + 1) % b.n;
-    v2 p = b.p[i], q = b.p[j], e = deck[j], a = deck[i];
-    if (len(q - p) < .1f) continue;
-    m.quad({p.x, 23, p.y}, {q.x, 23, q.y}, {e.x, 29, e.y}, {a.x, 29, a.y}, M_COPPER, lmGreen, {0, 0}, {len(q - p), 6.7f});
-    m.tube({p.x, 22.9f, p.y}, {q.x, 22.9f, q.y}, .45f, lod ? 3 : 6, M_STONE, tgeSand);
-    m.tube({p.x, 6.2f, p.y}, {q.x, 6.2f, q.y}, .3f, lod ? 3 : 6, M_STONE, tgeSand);
-  }
-  lmExtrude(m, deck.data(), (int)deck.size(), 28.6f, 29, M_COPPER, lmGreen, M_COPPER, lmGreen, 0, 3, lod);
-}
-
 static void tgeTents(Mesh& m, v2 lo, v2 hi, int lod) {
   for (int id : tge.tents) {
     const Bld& b = gMap.b[id];
@@ -1016,30 +1097,134 @@ static void tgeTents(Mesh& m, v2 lo, v2 hi, int lod) {
   }
 }
 
+// one storey band of a street front: piers and spandrels stand proud of deep-set windows
+struct TgeBand {
+  float y0, y1;
+  int rows;
+  float bay, wide, tall, deep;
+  uint8_t mat;
+  uint32_t wall;
+  int crown;   // 0 plain, 1 sills and lintels, 2 pediments above the first row, 3 arches
+};
 struct TgeFacade {
   const char* name;
-  float height, bay, wide, tall;
-  int rows;
+  float height;
   uint8_t mat;
-  uint32_t wall, frame;
+  uint32_t wall;
+  TgeBand band[3];
 };
+static const uint32_t tgeLime = rgb(226, 222, 220), tgeCream = rgb(246, 236, 214), tgePale = rgb(240, 232, 220);
 static const TgeFacade tgeFacades[] = {
-  {"Botschaft der Vereinigten Staaten", 22, 4.4f, .52f, .66f, 5, M_STONE, rgb(226, 214, 196), 0},
-  {"Axica Convention Center", 22, 5.2f, .7f, .78f, 5, M_STONE, rgb(230, 218, 198), 0},
-  {"Akademie der K", 22, 3.0f, .94f, .92f, 5, M_METAL, rgb(150, 160, 160), 0},
-  {"Botschaft der Franz", 21, 4.0f, .42f, .74f, 4, M_PLASTER, rgb(242, 240, 232), rgb(230, 226, 216)},
-  {"Botschaft des Vereinigten K", 22, 3.4f, .46f, .6f, 5, M_STONE, rgb(232, 220, 198), 0},
-  {"Einlass", 3.8f, 3.2f, .8f, .6f, 1, M_PANEL, rgb(226, 228, 228), 0},
-  {"Ausstellung", 4.4f, 4.2f, .3f, .5f, 1, M_STONE, rgb(206, 204, 200), 0},
+  {"Botschaft der Vereinigten Staaten", 22, M_STONE, tgeLime, {{0, 5.2f, 1, 4.4f, .56f, .62f, .5f, M_GRANITE, rgb(206, 196, 184), 0}, {5.2f, 18.6f, 3, 4.4f, .60f, .58f, .35f, M_STONE, tgeLime, 1}, {18.6f, 22, 1, 2.2f, .78f, .74f, .3f, M_STONE, tgeLime, 0}}},
+  {"Axica Convention Center", 22, M_STONE, tgeLime, {{0, 5.6f, 1, 5.2f, .66f, .84f, 1.f, M_STONE, tgeLime, 0}, {5.6f, 18.2f, 3, 5.2f, .66f, .74f, 1.f, M_STONE, tgeLime, 0}, {18.2f, 22, 1, 5.2f, .66f, .52f, 1.f, M_STONE, tgeLime, 0}}},
+  {"Akademie der K", 22, M_METAL, rgb(150, 160, 160), {}},
+  {"Botschaft der Franz", 21, M_PLASTER, tgePale, {{0, 6.4f, 1, 4.0f, .30f, .56f, .5f, M_CONCRETE, rgb(226, 224, 220), 0}, {6.4f, 13.6f, 1, 4.0f, .44f, .84f, .6f, M_PLASTER, tgePale, 1}, {13.6f, 21, 2, 4.0f, .44f, .66f, .4f, M_PLASTER, tgePale, 1}}},
+  {"Botschaft des Vereinigten K", 22, M_STONE, tgeLime, {{0, 6, 1, 3.4f, .5f, .62f, .4f, M_STONE, rgb(212, 204, 196), 0}, {6, 22, 4, 3.4f, .46f, .56f, .35f, M_STONE, tgeLime, 1}, {}}},
+  {"Einlass", 3.8f, M_PANEL, rgb(226, 228, 228), {}},
+  {"Ausstellung", 4.4f, M_STONE, rgb(206, 204, 200), {}},
+  {"Haus Sommer", 16.5f, M_PLASTER, tgePale, {{0, 5, 1, 3.3f, .42f, .60f, .35f, M_STONE, tgeLime, 3}, {5, 13, 2, 3.3f, .40f, .62f, .3f, M_PLASTER, tgePale, 2}, {13, 16.2f, 1, 3.3f, .40f, .50f, .3f, M_PLASTER, tgePale, 0}}},
+  {"Max-Liebermann-Haus", 16.5f, M_PLASTER, tgePale, {{0, 5, 1, 3.3f, .42f, .60f, .35f, M_STONE, tgeLime, 3}, {5, 13, 2, 3.3f, .40f, .62f, .3f, M_PLASTER, tgePale, 2}, {13, 16.2f, 1, 3.3f, .40f, .50f, .3f, M_PLASTER, tgePale, 0}}},
+  {"Palais am Pariser", 21, M_PLASTER, rgb(236, 226, 216), {{0, 5.4f, 1, 3.4f, .52f, .7f, .4f, M_STONE, tgeLime, 3}, {5.4f, 17.4f, 3, 3.4f, .42f, .64f, .3f, M_PLASTER, rgb(236, 226, 216), 2}, {17.4f, 21, 1, 3.4f, .42f, .52f, .3f, M_PLASTER, rgb(236, 226, 216), 1}}},
+  {"Adlon Kempinski", 22.6f, M_PLASTER, tgeCream, {{0, 6.2f, 1, 3.7f, .58f, .82f, .5f, M_STONE, tgeLime, 3}, {6.2f, 19.2f, 4, 3.7f, .40f, .64f, .3f, M_PLASTER, tgeCream, 2}, {19.2f, 22.6f, 1, 3.7f, .40f, .60f, .3f, M_PLASTER, tgeCream, 1}}},
 };
+
+static void tgeBandOn(const LmF& E, float w, const TgeBand& b) {
+  Mesh& m = *E.m;
+  const int n = std::max(1, (int)lrintf(2 * w / b.bay));
+  const float bw = 2 * w / n, ww = bw * b.wide, pier = (bw - ww) * .5f, rh = (b.y1 - b.y0) / b.rows, wh = rh * b.tall, low = (rh - wh) * (b.y0 > 0 ? .5f : .25f), top = b.y1 - b.y0;
+  const uint32_t c = b.wall, bar = rgb(238, 236, 230), dark = rgb(66, 62, 58);
+  for (int i = 0; i <= n; i++) {
+    const float x = -w + i * bw, l = i ? x - pier : -w - b.deep + .04f, r = i < n ? x + pier : w + b.deep - .04f;
+    lmBox(E, (l + r) * .5f, b.y0, 0, (r - l) * .5f, top, b.deep, b.mat, c);
+    if (b.crown == 3) for (float y = b.y0 + .5f; y < b.y1 - .6f; y += .62f) lmBox(E, (l + r) * .5f, y, 0, (r - l) * .5f + .04f, .53f, b.deep + .06f, b.mat, shade(c, 1.03f));
+  }
+  for (int k = 0; k <= b.rows; k++) {
+    const float a = k ? b.y0 + (k - 1) * rh + low + wh : b.y0, q = k < b.rows ? b.y0 + k * rh + low : b.y1;
+    lmBox(E, 0, a, 0, w, q - a, b.deep - .04f, b.mat, shade(c, .98f));
+  }
+  for (int k = 0; k < b.rows; k++)
+    for (int i = 0; i < n; i++) {
+      const float x = -w + (i + .5f) * bw, y = b.y0 + k * rh + low, z = .06f, h = ww * .5f;
+      m.quad(E.at(x + h, y, z), E.at(x - h, y, z), E.at(x - h, y + wh, z), E.at(x + h, y + wh, z), M_WINDOW, 0xffffffff, {0, 0}, {ww, wh}, 225);
+      const uint32_t f = b.deep > .45f ? dark : bar;
+      lmBox(E, x, y, z, .04f, wh, .05f, M_FLAT, f);
+      lmBox(E, x, y + wh * .68f, z, h, .07f, .05f, M_FLAT, f);
+      for (int e = -1; e <= 1; e += 2) lmBox(E, x + e * (h - .05f), y, z, .05f, wh, .05f, M_FLAT, f);
+      if (b.crown == 3) {
+        lmBox(E, x, y + wh, 0, .24f, low * 2 < .7f ? .7f : low * 1.4f, b.deep + .12f, b.mat, shade(c, 1.05f));
+        relief(m, E.at(x - h, y + wh * .70f, z + .08f), E.at(x + h, y + wh * .70f, z + .08f), E.at(x + h, y + wh, z + .08f), E.at(x - h, y + wh, z + .08f), RL_ARCH_FAN, f);
+        continue;
+      }
+      if (!b.crown) continue;
+      lmBox(E, x, y - .16f, b.deep, h + .22f, .16f, .14f, M_STONE, shade(tgeLime, 1.04f));
+      lmBox(E, x, y + wh, b.deep, h + .16f, .20f, .08f, M_STONE, shade(tgeLime, 1.04f));
+      if (b.crown == 2 && !k) {
+        LmF P = E;
+        P.lod = 1;
+        lmPediment(P, x, y + wh + .20f, b.deep - .05f, b.deep + .30f, h + .34f, .55f, M_STONE, shade(tgeLime, .95f), M_STONE, tgeLime);
+      }
+    }
+}
+
+static void tgeStreetFront(Mesh& m, const Bld& b, const TgeFacade& f, int lod) {
+  const TgeBand& mid = f.band[1];
+  const bool plain = !mid.rows, hotel = f.mat == M_PLASTER && f.wall == tgeCream;
+  const int rows = plain ? (f.height < 6 ? 1 : 5) : f.band[0].rows + mid.rows + f.band[2].rows;
+  lmExtrude(m, b.p, b.n, 0, f.height, f.mat, plain ? f.wall : shade(f.wall, lod ? 1.f : .8f), M_ROOF_BITUMEN, lmWhite, plain || lod ? rows : 0, plain ? 3.f : mid.bay, lod, plain ? .92f : mid.wide, plain ? .90f : mid.tall);
+  std::vector<v2> deck = hotel ? tgeInset(b, 3) : std::vector<v2>();
+  for (int i = 0; i < b.n; i++) {
+    const int j = (i + 1) % b.n;
+    const v3 p{b.p[i].x, 0, b.p[i].y}, q{b.p[j].x, 0, b.p[j].y};
+    const float L = len(q - p);
+    if (L < .3f) continue;
+    LmF E;
+    E.m = &m;
+    E.o = (p + q) * .5f;
+    E.f = cross((q - p) / L, v3{0, 1, 0});
+    E.yaw = yawOf(E.f);
+    E.r = yawRight(E.yaw);
+    E.lod = lod;
+    const float w = L * .5f;
+    if (hotel) {
+      const v2 e = deck[j], a = deck[i];
+      m.quad({p.x, 23.2f, p.z}, {q.x, 23.2f, q.z}, {e.x, 29, e.y}, {a.x, 29, a.y}, M_COPPER, lmGreen, {0, 0}, {L, 6.7f});
+      const int n = lod ? 0 : (int)(L / 3.7f);
+      for (int k = 0; k < n; k++) {
+        const float x = -w + 2 * w * (k + .5f) / n;
+        lmBox(E, x, 23.5f, -1.5f, .85f, 2.3f, 1.4f, M_PLASTER, tgePale);
+        lmPediment(E, x, 25.8f, -3.f, .05f, 1.05f, .6f, M_COPPER, lmGreen, M_PLASTER, tgePale);
+        m.quad(E.at(x + .6f, 23.9f, -.05f), E.at(x - .6f, 23.9f, -.05f), E.at(x - .6f, 25.5f, -.05f), E.at(x + .6f, 25.5f, -.05f), M_WINDOW, 0xffffffff, {0, 0}, {1.2f, 1.6f});
+      }
+    }
+    const float out = plain ? .1f : f.band[2].rows ? f.band[2].deep : mid.deep;
+    lmBox(E, 0, f.height - .15f, 0, w + out + .50f, .42f, out + .55f, M_STONE, tgeLime);
+    lmBox(E, 0, f.height + .27f, 0, w + out + .30f, .34f, out + .34f, M_STONE, shade(tgeLime, 1.03f));
+    if (plain) continue;
+    lmBox(E, 0, mid.y0 - .22f, 0, w + mid.deep + .18f, .40f, mid.deep + .22f, M_STONE, shade(tgeLime, 1.02f));
+    if (lod) continue;
+    if (f.band[2].rows) lmBox(E, 0, f.band[2].y0 - .16f, 0, w + mid.deep + .12f, .30f, mid.deep + .15f, M_STONE, tgeLime);
+    if (L < 2.4f) {
+      lmBox(E, 0, 0, 0, w + mid.deep - .04f, f.height, mid.deep, f.mat, f.wall);
+      continue;
+    }
+    for (const TgeBand& band : f.band) if (band.rows) tgeBandOn(E, w, band);
+    if (hotel && L > 14) {   // iron balconies on the bel etage
+      const float half = std::min(w - 2, 9.3f);
+      lmBox(E, 0, 6.1f, mid.deep + .5f, half, .28f, .75f, M_STONE, tgeLime);
+      tgeReliefRow(E, -half, half, 6.38f, 7.4f, mid.deep + 1.2f, RL_IRON, rgb(70, 74, 72));
+    }
+  }
+  if (hotel) lmExtrude(m, deck.data(), (int)deck.size(), 28.6f, 29, M_COPPER, lmGreen, M_COPPER, lmGreen, 0, 3, lod);
+}
 
 static bool tgeCheckpoint(v2 c) { return c.x > 1284 && c.x < 1322 && c.y > -482 && c.y < -438; }
 
 static int tgeFacadeOf(const Bld& b) {
-  if (tgeCheckpoint(lmCentroid(b))) return 5;
-  if (len(lmCentroid(b) - v2{1108, -336}) < 9) return 6;
+  const v2 c = lmCentroid(b) - tgeO;
+  if (tgeCheckpoint(c)) return 5;
+  if (len(c - v2{1108, -336}) < 9) return 6;
   if (b.name < 0 || !gMap.str) return -1;
-  for (int k = 0; k < 5; k++)
+  for (int k : {0, 1, 2, 3, 4, 7, 8, 9})
     if (!strncmp(gMap.str + b.name, tgeFacades[k].name, strlen(tgeFacades[k].name))) return k;
   return -1;
 }
@@ -1049,14 +1234,7 @@ static void tgePlatzFronts(Mesh& m, v2 lo, v2 hi, int lod) {
     const Bld& b = gMap.b[id];
     v2 c = lmCentroid(b);
     if (c.x < lo.x || c.x >= hi.x || c.y < lo.y || c.y >= hi.y) continue;
-    const TgeFacade& f = tgeFacades[tgeFacadeOf(b)];
-    lmExtrude(m, b.p, b.n, 0, f.height, f.mat, f.wall, M_ROOF_BITUMEN, lmWhite, f.rows, f.bay, lod, f.wide, f.tall, f.frame);
-    for (int i = 0; i < b.n; i++) {
-      v2 p = b.p[i], q = b.p[(i + 1) % b.n];
-      if (len(q - p) < 1) continue;
-      m.tube({p.x, f.height, p.y}, {q.x, f.height, q.y}, .4f, lod ? 3 : 6, M_STONE, f.wall);
-      m.tube({p.x, f.height / f.rows + .4f, p.y}, {q.x, f.height / f.rows + .4f, q.y}, .22f, lod ? 3 : 6, M_STONE, f.wall);
-    }
+    tgeStreetFront(m, b, tgeFacades[tgeFacadeOf(b)], lod);
   }
 }
 
@@ -1066,7 +1244,7 @@ static void tgeFootprints(Mesh& m, v2 lo, v2 hi, int lod) {
     v2 c = lmCentroid(gMap.b[id]);
     return c.x >= lo.x && c.x < hi.x && c.y >= lo.y && c.y < hi.y;
   };
-  if (here(tge.adlon)) tgeGrandHotel(m, gMap.b[tge.adlon], lod);
+  if (here(tge.adlon)) tgeStreetFront(m, gMap.b[tge.adlon], tgeFacades[10], lod);
   if (here(tge.philharmonie)) tgeTent(m, gMap.b[tge.philharmonie], 11, 23, 37, rgb(226, 178, 86), lod);
   if (here(tge.kammermusik)) tgeTent(m, gMap.b[tge.kammermusik], 9, 17, 28, rgb(226, 178, 86), lod);
   if (here(tge.kollhoff)) tgeKollhoff(m, gMap.b[tge.kollhoff], lod);
@@ -1077,7 +1255,7 @@ static void tgeFootprints(Mesh& m, v2 lo, v2 hi, int lod) {
 static LmF tgeFrame(const TgeSite& site, Mesh* m, int lod) {
   LmF F;
   F.m = m;
-  F.o = {site.pos.x, 0, site.pos.y};
+  F.o = {site.pos.x + tgeO.x, 0, site.pos.y + tgeO.y};
   F.yaw = yawOf({site.front.x, 0, site.front.y});
   F.r = yawRight(F.yaw);
   F.f = yawFwd(F.yaw);
@@ -1101,11 +1279,12 @@ static void tgeClaimFootprints() {
 
 void tgeInit() {
   tge = TgeState{};
-  if (gMapId != MAP_TIERGARTEN) return;
+  if (!tgeHere()) return;
+  tgeO = gMapId == MAP_MITTE ? geo(MAP_MITTE, 52.51628, 13.3777) - geo(MAP_TIERGARTEN, 52.51628, 13.3777) : v2{0, 0};
   tge.owned.assign(gMap.b.size(), 0);
   for (int i = 0; i < (int)gMap.b.size(); i++) {
     const Bld& b = gMap.b[i];
-    v2 c = lmCentroid(b);
+    v2 c = lmCentroid(b) - tgeO;
     if (c.x > 1480 && c.x < 1680 && c.y > -80 && c.y < 110 && b.n == 4 && len(b.p[1] - b.p[0]) * len(b.p[2] - b.p[1]) < 4) {
       tge.stelae.push_back(i);
       tge.owned[i] = 1;
@@ -1139,7 +1318,7 @@ void tgeInit() {
     if (len(c - v2{1348, 592}) < 14 && b.h > 78 && b.n > 20) tge.piano = i;
     for (const TgeSite& site : tgeSites) {
       LmF F = tgeFrame(site, nullptr, 0);
-      v3 d = v3{c.x, 0, c.y} - F.o;
+      v3 d = v3{c.x + tgeO.x, 0, c.y + tgeO.y} - F.o;
       if (fabsf(dot(d, F.r)) > site.ownX || fabsf(dot(d, F.f)) > site.ownZ) continue;
       tge.owned[i] = 1;
       if (site.walkIn) mapNoBlock(i);
@@ -1149,9 +1328,10 @@ void tgeInit() {
 }
 
 void tgeTile(Mesh& m, v2 lo, v2 hi, v3, int lod) {
-  if (gMapId != MAP_TIERGARTEN) return;
+  if (!tgeHere()) return;
   for (const TgeSite& site : tgeSites) {
-    if (site.pos.x < lo.x || site.pos.x >= hi.x || site.pos.y < lo.y || site.pos.y >= hi.y) continue;
+    const v2 at = site.pos + tgeO;
+    if (at.x < lo.x || at.x >= hi.x || at.y < lo.y || at.y >= hi.y) continue;
     LmF F = tgeFrame(site, &m, lod);
     site.build(F);
   }
@@ -1165,7 +1345,8 @@ void tgeTile(Mesh& m, v2 lo, v2 hi, v3, int lod) {
 bool tgeOwns(int bld) { return bld >= 0 && bld < (int)tge.owned.size() && tge.owned[bld]; }
 
 bool tgeOwnsRoadside(v2 p) {
-  if (gMapId != MAP_TIERGARTEN) return false;
+  if (!tgeHere()) return false;
+  p = p - tgeO;
   auto inside = [&](float x0, float z0, float x1, float z1) { return p.x > x0 && p.x < x1 && p.y > z0 && p.y < z1; };
   const float offAxis = fabsf(p.y + 251.5f - .1148f * (1504.1f - p.x));
   if (p.x > 745 && p.x < 1470 && fabsf(offAxis - 17) < 7) return true;
@@ -1175,14 +1356,15 @@ bool tgeOwnsRoadside(v2 p) {
 void tgeStep(float) {}
 
 void tgeDraw() {
-  if (gMapId != MAP_TIERGARTEN || gWorld.rain > .4f || (gWorld.night > .8f && gWorld.hour < 6)) return;
+  if (!tgeHere() || gWorld.rain > .4f || (gWorld.night > .8f && gWorld.hour < 6)) return;
   static const TgeVisitor visitors[] = {
     {1531, -246, -1.5f, 3, 12}, {1532.2f, -245.3f, -1.4f, 0, 31}, {1541, -258, -1.8f, 13, 44}, {1549, -238, 2.6f, 3, 57}, {1549.8f, -239.2f, -.6f, 3, 63}, {1536, -262, -1.2f, 0, 75},
     {1322, -500, 1.5f, 3, 18}, {1320.8f, -498.6f, 1.6f, 0, 29}, {1316, -516, 1.2f, 13, 38}, {1238, -520, 1.5f, 6, 47}, {1239.2f, -521.4f, 1.2f, 6, 52}, {1232, -494, 1.7f, 6, 66}, {1214, -508, .4f, 6, 71},
   };
   for (const TgeVisitor& who : visitors) {
     const bool sits = who.pose == 6;
-    v3 p{who.x, sits ? -.31f : mapGround(who.x, who.z, .5f), who.z};
+    const float x = who.x + tgeO.x, z = who.z + tgeO.y;
+    v3 p{x, sits ? -.31f : mapGround(x, z, .5f), z};
     if (len(p - gCam.eye) < 75 && rdVisible(p + v3{0, 1, 0}, 1.4f)) personDraw(trs(p, who.yaw, 0, 0, {1, 1, 1}), who.look, gTime + who.look, 0, who.pose);
   }
 }

@@ -7,6 +7,7 @@ float vehCamShake(int);
 float vehLookAhead(int);
 float vehCrank(int);
 const float pyK = 32;
+static float pyHY = 0, pyHP = 0;
 
 static float pyVn(float x, float y) {
   int a = (int)floorf(x), b = (int)floorf(y);
@@ -142,7 +143,7 @@ static void pyRod(Mesh& m, const m4& xf, v3 a, v3 b, float r0, float r1, int seg
 }
 
 static float pyFold(float angle, float y, float seed) {
-  float wave = y * 31 + 1.5f * cosf(angle + seed) + .8f * sinf(2 * angle + seed * 2) + 1.7f * pyVn(cosf(angle) * 2 + seed * 7 + 9, y * 8 + sinf(angle) * 2 + 20);
+  float wave = y * 20 + 1.7f * cosf(angle + seed) + .8f * sinf(2 * angle + seed * 2) + 1.7f * pyVn(cosf(angle) * 2 + seed * 7 + 9, y * 8 + sinf(angle) * 2 + 20);
   float ridge = 1 - fabsf(sinf(wave));
   return (ridge * ridge - .3f) * (.35f + 1.1f * pyVn(cosf(angle) * 1.6f + seed * 3 + 30, y * 12 + sinf(angle) + 40));
 }
@@ -153,7 +154,7 @@ static PySurface pyClothAt(const PyCloth& c, float angle, float y) {
   float near = expf(-powf((y - c.tightA) / .075f, 2)) + expf(-powf((y - c.tightB) / .075f, 2)), fold = pyFold(angle, y, c.seed) * (.35f + near);
   float worn = c.fade * std::max(0.f, sinf(angle)) * pyBump(0, y, 0, -.22f, 1, .16f);
   float weave = .97f + .06f * pyVn(y * 34 + c.seed * 9 + 60, cosf(angle) * 4 + 60);
-  return {fold * c.depth, shade(c.tint, weave * (1 + worn) * (.97f + .05f * saturate(fold + .4f))), clampf(.90f + fold * .26f, .55f, 1)};
+  return {fold * c.depth * 1.45f, shade(c.tint, weave * (1 + worn) * (.95f + .08f * saturate(fold + .4f))), clampf(.90f + fold * .34f, .50f, 1)};
 }
 
 enum LookTop { TOP_TEE, TOP_HOODIE, TOP_SHIRT, TOP_DENIM, TOP_RAIN, TOP_KNIT, TOP_TANK, TOP_PUFFER };
@@ -164,13 +165,206 @@ enum LookHat { HAT_NONE, HAT_BEANIE, HAT_CAP, HAT_BUCKET, HAT_HELMET, HAT_HEADBA
 enum LookFace { FACE_CLEAN, FACE_FRECKLES, FACE_STUBBLE, FACE_MOUSTACHE, FACE_SHORT_BEARD, FACE_FULL_BEARD };
 enum LookBag { BAG_NONE, BAG_TOTE, BAG_BACKPACK, BAG_MESSENGER, BAG_FANNY };
 
+// Heads: each character is sculpted once from blended solids into a small relief map (skin and hair); every detail level is cut from it.
+enum PyMane : uint8_t { MN_NONE, MN_PART, MN_BOB, MN_LONG, MN_BUN, MN_PONY, MN_CURLS, MN_AFRO, MN_BRAIDS, MN_FRINGE, MN_CROP, MN_QUIFF, MN_PIXIE, MN_WAVES, MN_LOCS, MN_MOP, MN_VEIL };
+enum PyWhisker : uint8_t { WH_NONE, WH_STUBBLE, WH_MOUSTACHE, WH_WALRUS, WH_FULL, WH_GOATEE };
+struct PyFace { float wide, brow, nose, nostril, bulb, hook, tip, jaw, chin, drop, cheek, jowl, bag, hollow, lip, age, eye, ear; uint8_t mane, whisker; };
+static const int pyHeadN = 18, pyHeroHead = 16;
+static const PyFace pyFaces[pyHeadN] = {
+  // wide brow  nose  nostr bulb   hook   tip    jaw  chin  drop   cheek jowl bag  hollow lip age  eye   ear
+  {1.00f, 1.3f, .024f, 1.15f, .0125f, .005f, .004f, 1.05f, .004f, .002f, .3f, .2f, .6f, .3f, .9f, .6f, 1.10f, 1.45f, MN_PART, WH_MOUSTACHE},
+  {.96f, .6f, .010f, .90f, .0085f, 0, -.003f, .86f, .002f, 0, .7f, 0, 0, 0, 1.4f, 0, 1.32f, 1.05f, MN_BOB, WH_NONE},
+  {1.08f, 1.5f, .018f, 1.45f, .0165f, 0, .002f, 1.25f, .003f, .003f, .8f, 1.0f, .8f, 0, .9f, .5f, 1.08f, 1.40f, MN_FRINGE, WH_WALRUS},
+  {.97f, .7f, .013f, 1.05f, .0095f, .002f, 0, .90f, .002f, 0, .8f, 0, .1f, 0, 1.5f, 0, 1.28f, 1.05f, MN_LONG, WH_NONE},
+  {.94f, 1.1f, .029f, 1.00f, .0105f, .008f, .005f, .88f, .007f, .006f, .1f, 0, .5f, 1.0f, .8f, .5f, 1.12f, 1.55f, MN_WAVES, WH_NONE},
+  {1.02f, 1.2f, .014f, 1.50f, .0135f, 0, 0, 1.12f, .003f, 0, .5f, 0, .2f, 0, 1.8f, 0, 1.18f, 1.20f, MN_CROP, WH_FULL},
+  {1.00f, .7f, .011f, 1.35f, .0115f, 0, 0, .94f, .001f, 0, .9f, 0, 0, 0, 1.9f, 0, 1.30f, 1.05f, MN_AFRO, WH_NONE},
+  {1.03f, .8f, .015f, 1.15f, .0135f, .002f, .003f, .98f, .002f, .001f, .9f, .9f, .9f, 0, .7f, 1.0f, 1.08f, 1.40f, MN_BUN, WH_NONE},
+  {1.00f, 1.1f, .021f, 1.05f, .0100f, .004f, .001f, 1.10f, .005f, .002f, .4f, 0, .2f, .4f, 1.1f, .1f, 1.15f, 1.25f, MN_QUIFF, WH_STUBBLE},
+  {1.06f, .4f, .004f, .85f, .0085f, 0, -.004f, .84f, -.004f, -.006f, 1.2f, .3f, 0, 0, 1.1f, 0, 1.50f, 1.30f, MN_MOP, WH_NONE},
+  {.95f, .8f, .019f, .95f, .0090f, .005f, .002f, .88f, .004f, .002f, .5f, 0, .2f, .3f, 1.3f, .1f, 1.24f, 1.10f, MN_PIXIE, WH_NONE},
+  {1.02f, 1.3f, .022f, 1.30f, .0150f, .003f, .004f, 1.10f, .002f, .004f, .4f, .7f, 1.0f, .4f, .8f, 1.0f, 1.05f, 1.65f, MN_FRINGE, WH_NONE},
+  {.98f, .7f, .009f, 1.05f, .0090f, 0, -.001f, .94f, 0, 0, 1.0f, 0, .1f, 0, 1.2f, 0, 1.16f, 1.10f, MN_PONY, WH_NONE},
+  {1.00f, 1.0f, .017f, 1.35f, .0120f, .002f, .001f, 1.02f, .004f, .001f, .6f, 0, .1f, .1f, 1.7f, 0, 1.18f, 1.15f, MN_LOCS, WH_GOATEE},
+  {.99f, .8f, .018f, 1.05f, .0100f, .004f, .002f, .92f, .003f, 0, .7f, 0, .2f, 0, 1.5f, .1f, 1.28f, 1.05f, MN_VEIL, WH_NONE},
+  {1.04f, 1.0f, .013f, 1.15f, .0140f, 0, -.002f, 1.08f, .002f, 0, 1.0f, .4f, .3f, 0, 1.0f, .2f, 1.18f, 1.30f, MN_CURLS, WH_FULL},
+  {.99f, .8f, .013f, 1.00f, .0098f, 0, -.002f, .97f, .003f, 0, .7f, 0, 0, 0, 1.1f, 0, 1.24f, 1.22f, MN_NONE, WH_NONE},
+  {.96f, .55f, .010f, .90f, .0084f, 0, -.003f, .87f, .001f, 0, .85f, 0, 0, 0, 1.4f, 0, 1.30f, 1.12f, MN_NONE, WH_NONE}};
+
+static Sculpt pySculptSkin(const PyFace& f) {
+  Sculpt s(M_SKIN, 0xffffffff);
+  float w = f.wide, j = f.jaw, n = f.nose, a = f.age;
+  s.ball({0, .192f, .014f}, {.0745f * w, .086f, .093f}, .02f);
+  s.ball({0, .189f, -.0335f}, {.064f * w, .057f, .0525f}, .03f);
+  s.ball({0, .125f, -.012f}, {.058f * w, .062f, .060f}, .03f);
+  s.ball({0, .099f, -.058f}, {.029f, .026f, .025f}, .020f);
+  s.ball({0, .061f - f.drop, -.064f - f.chin}, {.017f * j, .0145f, .0155f}, .016f);
+  for (float q : {-1.f, 1.f}) {
+    s.bone({q * .055f * j, .108f, .004f}, {q * .024f * j, .058f - f.drop, -.050f}, .017f, .018f, .028f);
+    s.ball({q * .041f * w, .1335f, -.049f - .004f * f.cheek}, {.019f + .004f * f.cheek, .015f + .003f * f.cheek, .021f}, .020f);
+    s.ball({q * .034f * w, .106f, -.050f}, {.018f + .006f * f.cheek, .021f, .020f + .003f * f.cheek}, .020f);
+    if (f.jowl > 0) s.ball({q * .043f * j, .070f, -.030f}, {.014f + .011f * f.jowl, .014f + .010f * f.jowl, .022f + .006f * f.jowl}, .016f);
+    if (f.hollow > 0) s.cutBall({q * .070f * w, .101f, -.046f}, {.008f + .008f * f.hollow, .020f, .022f}, .020f);
+    s.bone({q * .012f, .1835f, -.0810f}, {q * .046f, .1815f, -.0655f}, .0060f + .0026f * f.brow, .0045f + .0020f * f.brow, .013f);
+    s.cutBall({q * .0325f, .1595f, -.0960f}, {.0205f, .0132f, .0185f}, .010f);
+    s.cutBall({q * .0325f, .1590f, -.0650f}, {.0142f * f.eye, .0086f * f.eye, .0150f}, .004f);
+    if (f.bag > 0) s.ball({q * .0335f, .1405f, -.0680f}, {.0130f, .0046f, .0050f + .0035f * f.bag}, .005f);
+  }
+  if (f.jowl > .5f) s.ball({0, .049f, -.030f}, {.036f, .016f + .004f * f.jowl, .034f}, .018f);
+  s.bone({0, .178f, -.0785f}, {0, .124f - f.tip, -.0880f - n}, .0055f * f.nostril, .0072f * f.nostril, .009f);
+  if (f.hook > 0) s.ball({0, .151f, -.0835f - .55f * n - f.hook}, {.0068f, .0115f, .0065f}, .007f);
+  s.ball({0, .1200f - f.tip, -.0890f - n}, {f.bulb, f.bulb * .88f, f.bulb}, .006f);
+  for (float q : {-1.f, 1.f}) {
+    s.ball({q * .0120f * f.nostril, .1165f - .7f * f.tip, -.0830f - .45f * n}, {.0074f * f.nostril, .0068f, .0100f}, .005f);
+    s.cutBall({q * .0062f * f.nostril, .1080f - .8f * f.tip, -.0870f - .62f * n}, {.0036f * f.nostril, .0042f, .0050f}, .003f);
+    s.cutBone({q * .0205f, .1190f, -.0900f}, {q * .0350f, .0860f, -.0790f}, .0016f + .0022f * a, .0010f + .0012f * a, .008f);
+    if (a > .4f) for (float y : {.207f, .217f, .227f}) s.cutBone({0, y, -.0850f}, {q * .034f, y + .002f, -.0760f}, .0018f * a, .0008f, .004f);
+  }
+  s.ball({0, .0925f, -.0790f}, {.021f, .0075f + .0022f * f.lip, .0070f + .0014f * f.lip}, .008f);
+  return s;
+}
+
+static Sculpt pySculptMane(const PyFace& f) {
+  int k = f.mane;
+  Sculpt s(k == MN_VEIL ? M_CLOTH : M_HAIR, 0xffffffff);
+  float w = f.wide;
+  if (k == MN_VEIL) {
+    s.ball({0, .190f, .014f}, {.088f, .101f, .108f}, .02f).carve(SD_FOLDS, .0022f, 6);
+    s.bone({0, .10f, .015f}, {0, .0f, .006f}, .082f, .108f, .04f, 0, 1.15f).carve(SD_FOLDS, .0060f, 6);
+    s.bone({-.06f, .045f, -.075f}, {.07f, -.02f, -.085f}, .034f, .030f, .03f).carve(SD_FOLDS, .0050f, 5);
+    s.cutBall({0, .142f, -.112f}, {.055f, .084f, .066f}, .012f);
+    s.ball({0, .064f, -.052f}, {.040f, .018f, .034f}, .015f);
+    return s;
+  }
+  auto cap = [&](float top, float side, uint8_t cut, float amp, float freq) {
+    s.ball({0, .198f, .016f}, {.0750f * w + side, .084f + top, .094f + side}, .015f).carve(cut, amp, freq);
+    s.ball({0, .142f, .040f}, {.0660f * w + side, .062f, .058f + side}, .030f).carve(cut, amp, freq);
+    s.cutBall({0, .116f, -.112f}, {.074f, .121f, .070f}, .010f);
+  };
+  auto lock = [&](v3 a, v3 b, float r0, float r1, float wide = 1) { s.bone(a, b, r0, r1, .012f, 0, wide).carve(SD_HAIR, .0030f, 9); };
+  switch (k) {
+    case MN_PART: cap(.008f, .004f, SD_HAIR, .0026f, 24); lock({-.036f, .270f, -.052f}, {.052f, .250f, -.040f}, .020f, .018f); lock({-.036f, .274f, -.02f}, {.048f, .262f, .02f}, .022f, .022f); lock({-.044f, .266f, -.030f}, {-.070f, .225f, -.010f}, .016f, .014f); break;
+    case MN_BOB: cap(.014f, .010f, SD_HAIR, .0030f, 26); for (float q : {-1.f, 1.f}) lock({q * .070f * w, .215f, .002f}, {q * .080f * w, .062f, -.014f}, .026f, .025f); lock({0, .19f, .070f}, {0, .072f, .056f}, .046f, .046f, 1.5f); for (int i = 0; i < 5; i++) lock({-.040f + i * .020f, .262f, -.050f}, {-.050f + i * .025f, .206f, -.082f + .005f * abs(i - 2)}, .013f, .010f); break;
+    case MN_LONG: cap(.014f, .008f, SD_HAIR, .0032f, 24); for (float q : {-1.f, 1.f}) lock({q * .064f * w, .230f, -.020f}, {q * .082f, .090f, -.014f}, .022f, .024f), lock({q * .082f, .090f, -.012f}, {q * .088f, -.095f, -.040f}, .026f, .014f); lock({0, .20f, .070f}, {0, -.09f, .092f}, .048f, .040f, 1.7f); lock({-.020f, .272f, -.045f}, {.056f, .216f, -.056f}, .017f, .012f); break;
+    case MN_BUN: cap(.006f, .003f, SD_HAIR, .0022f, 30); s.ball({0, .285f, .046f}, {.040f, .036f, .040f}, .006f).carve(SD_HAIR, .0040f, 8); break;
+    case MN_PONY: cap(.008f, .004f, SD_HAIR, .0024f, 28); lock({0, .245f, .095f}, {0, .222f, .158f}, .020f, .030f); lock({0, .222f, .158f}, {0, .010f, .160f}, .032f, .010f); lock({-.020f, .268f, -.050f}, {.050f, .222f, -.060f}, .014f, .010f); break;
+    case MN_CURLS: cap(.026f, .018f, SD_CURLS, .0095f, 42); break;
+    case MN_AFRO: s.ball({0, .212f, .018f}, {.134f, .122f, .126f}, .02f).carve(SD_CURLS, .0060f, 60); s.cutBall({0, .110f, -.130f}, {.082f, .124f, .098f}, .012f); break;
+    case MN_BRAIDS: cap(.006f, .003f, SD_HAIR, .0024f, 26); break;
+    case MN_FRINGE: s.ball({0, .158f, .026f}, {.0815f * w, .046f, .078f}, .015f).carve(SD_HAIR, .0040f, 18); s.cutBall({0, .245f, .0f}, {.090f, .062f, .115f}, .010f); s.cutBall({0, .120f, -.090f}, {.085f, .10f, .070f}, .010f); break;
+    case MN_CROP: cap(.004f, .002f, SD_ROUGH, .0010f, 160); break;
+    case MN_QUIFF: cap(.008f, .0025f, SD_HAIR, .0026f, 24); lock({-.036f, .268f, -.058f}, {.040f, .274f, -.056f}, .022f, .025f); lock({-.03f, .284f, -.03f}, {.03f, .284f, .02f}, .020f, .020f, 1.3f); break;
+    case MN_PIXIE: cap(.012f, .006f, SD_HAIR, .0030f, 20); for (int i = 0; i < 4; i++) lock({-.034f + i * .010f, .276f, -.040f}, {-.056f + i * .034f, .212f + .005f * i, -.074f}, .014f, .009f); break;
+    case MN_WAVES: cap(.020f, .014f, SD_CURLS, .0080f, 27); break;
+    case MN_LOCS: cap(.012f, .008f, SD_CURLS, .0040f, 50); for (int i = 0; i < 13; i++) { float a = PI * (-.02f + 1.04f * i / 12), c = cosf(a), z = sinf(a); lock({c * .076f, .225f, .012f + z * .085f}, {c * .098f, .020f - .035f * (i % 3), .004f + z * .098f}, .0115f, .0100f); } break;
+    case MN_MOP: cap(.020f, .012f, SD_HAIR, .0044f, 14); for (int i = 0; i < 6; i++) lock({-.030f + i * .012f, .286f, -.030f}, {-.058f + i * .023f, .207f + .006f * (i & 1), -.078f + .004f * abs(i - 2)}, .014f, .008f); break;
+    default: break;
+  }
+  if (f.whisker >= WH_FULL) {
+    if (f.whisker == WH_FULL) for (float q : {-1.f, 1.f}) s.bone({q * .064f * f.jaw, .128f, -.002f}, {q * .032f * f.jaw, .052f, -.056f}, .010f, .025f, .02f).carve(SD_CURLS, .0032f, 85);
+    s.ball({0, .047f - f.drop, -.070f}, f.whisker == WH_FULL ? v3{.036f, .034f, .027f} : v3{.018f, .024f, .018f}, .018f).carve(SD_CURLS, .0032f, 85);
+    s.cutBall({0, .0915f, -.100f}, {.026f, .0100f, .030f}, .005f);
+  }
+  if (f.whisker >= WH_MOUSTACHE) for (float q : {-1.f, 1.f}) { bool big = f.whisker == WH_WALRUS; s.bone({q * .004f, .1070f, -.0940f}, {q * (big ? .036f : .031f), big ? .083f : .098f, -.0790f}, big ? .0110f : .0072f, big ? .0055f : .0030f, .003f).carve(SD_HAIR, .0016f, 9); }
+  return s;
+}
+
+static const int pySkinW = 56, pySkinH = 48, pyManeW = 32, pyManeH = 28;
+static const v3 pySkinO{0, .135f, 0}, pyManeO{0, .165f, .012f};
+struct PyHeadMap {
+  Sculpt skin{M_SKIN, 0}, mane{M_HAIR, 0};
+  std::vector<float> r, h;
+  std::vector<uint8_t> ao, hao;
+  int row = 0;
+  bool ready = false;
+};
+static PyHeadMap pyHeads[pyHeadN];
+static int pyHeadNow = pyHeroHead;
+
+static float pyTrace(const Sculpt& s, v3 o, v3 dir, float r) {
+  for (int i = 0; i < 48; i++) {
+    float d = s.dist(o + dir * r);
+    if (d < .0004f) return r;
+    r -= std::max(d * .85f, .0005f);
+    if (r < .010f) return 0;
+  }
+  return r;
+}
+static v3 pySkinDir(float u, float v) {
+  float s = 2 * u - 1, a = PI / 2 + PI * (.34f * s + .66f * s * s * s), e = v < .14f ? lerp(-1.55f, -.95f, v / .14f) : v < .82f ? lerp(-.95f, .76f, (v - .14f) / .68f) : lerp(.76f, PI / 2, (v - .82f) / .18f);
+  return {cosf(e) * cosf(a), sinf(e), -cosf(e) * sinf(a)};
+}
+static v3 pyManeDir(float u, float v) {
+  float a = PI / 2 + 2 * PI * (u - .5f), e = lerp(-1.38f, PI / 2, v);
+  return {cosf(e) * cosf(a), sinf(e), -cosf(e) * sinf(a)};
+}
+static uint8_t pyOpen(const Sculpt& s, v3 p, v3 n) {
+  float shut = 0;
+  for (float q : {.006f, .016f, .036f}) shut += std::max(0.f, q - s.dist(p + n * q)) / q;
+  return (uint8_t)(255 * clampf(1 - .34f * shut, .30f, 1));
+}
+// one row at a time, so that browsers without threads never stutter
+static bool pyHeadStep(int kind) {
+  PyHeadMap& H = pyHeads[kind];
+  if (!H.row) {
+    H.skin = pySculptSkin(pyFaces[kind]);
+    H.mane = pySculptMane(pyFaces[kind]);
+    H.r.assign((pySkinW + 1) * (pySkinH + 1), 0);
+    H.ao.assign(H.r.size(), 255);
+    H.h.assign(H.mane.p.empty() ? 0 : (pyManeW + 1) * (pyManeH + 1), 0);
+    H.hao.assign(H.h.size(), 255);
+  }
+  int j = H.row++;
+  if (j <= pySkinH) {
+    for (int i = 0; i <= pySkinW; i++) {
+      v3 d = pySkinDir((float)(i % pySkinW) / pySkinW, (float)j / pySkinH);
+      float r = pyTrace(H.skin, pySkinO, d, .20f);
+      H.r[j * (pySkinW + 1) + i] = r;
+      H.ao[j * (pySkinW + 1) + i] = pyOpen(H.skin, pySkinO + d * r, d);
+    }
+    return false;
+  }
+  j -= pySkinH + 1;
+  if (H.h.empty() || j > pyManeH) return true;
+  for (int i = 0; i <= pyManeW; i++) {
+    v3 d = pyManeDir((float)(i % pyManeW) / pyManeW, (float)j / pyManeH);
+    float r = pyTrace(H.mane, pyManeO, d, .32f);
+    if (r <= 0 || H.skin.dist(pyManeO + d * r) < .0012f) r = -std::max(.01f, pyTrace(H.skin, pyManeO, d, .2f) - .0025f);
+    H.h[j * (pyManeW + 1) + i] = r;
+    if (r > 0) H.hao[j * (pyManeW + 1) + i] = pyOpen(H.mane, pyManeO + d * r, d);
+  }
+  return false;
+}
+static std::atomic<int> pyHeadsDone{0};
+static bool pyHeadReady(int kind) {
+  if (kind >= pyHeroHead) {
+    if (!pyHeads[kind].ready) { while (!pyHeadStep(kind)); pyHeads[kind].ready = true; }
+    return true;
+  }
+#ifdef __EMSCRIPTEN__
+  static float at = -1;
+  int k = pyHeadsDone;
+  if (k < pyHeroHead && gTime != at) { at = gTime; double t = plNow(); while (plNow() - t < .002) if (pyHeadStep(k)) { pyHeadsDone = k + 1; break; } }
+#else
+  static bool started = false;
+  if (!started) { started = true; std::thread([] { for (int k = 0; k < pyHeroHead; k++) { while (!pyHeadStep(k)); pyHeadsDone = k + 1; } }).detach(); }
+#endif
+  if (gShotMode) while (pyHeadsDone <= kind) usleep(1000);
+  return pyHeadsDone > kind;
+}
+
+struct PyCast;
 struct PyDress {
   const Look& look;
   int lod;
+  float belly = 0;
+  int head = pyHeroHead;
+  uint32_t garb = 0;
+  bool crowd = false;
   int pick(int slot) const { return look.v[slot]; }
   uint32_t colour(int slot) const { return lookColour(slot, look.v[slot]); }
   bool slender() const { return look.v[LS_BODY] == 1; }
-  float spacing(float fine) const { return fine * (lod ? 6.5f : 2.3f); }
+  float spacing(float fine) const { return fine * (lod ? 6.5f : 2.75f); }
   int seg(int fine) const { return std::max(5, lod ? fine * 2 / 7 : fine * 5 / 8); }
 };
 
@@ -186,58 +380,60 @@ static PyRing pySkullAt(float y) {
   return pyRingAt(pySkull, pySkullN, j, saturate((y - pySkull[j].y) / (pySkull[j + 1].y - pySkull[j].y)));
 }
 
-static const float pyEyeX = .031f, pyEyeY = .159f, pyEyeZ = -.0595f;
-
-static float pyFaceRelief(float x, float y, bool slender) {
-  float a = fabsf(x), soft = slender ? .55f : 1.f;
-  float along = saturate((.170f - y) / .046f), under = smoothstep(.1085f, .1165f, y), width = lerp(.0058f, .0098f, along * along);
-  float nose = (y < .176f ? lerp(.006f, slender ? .0205f : .0235f, along) : .006f * smoothstep(.196f, .176f, y)) * under * expf(-powf(x / width, 2));
-  float wings = .0085f * pyBump(a, y, .0118f, .1175f, .0062f, .0062f);
-  float mouth = .0925f + 3.2f * x * x;
-  float lips = .0046f * pyBump(x, y, 0, mouth + .0052f, .020f, .0040f) + .0054f * pyBump(x, y, 0, mouth - .0062f, .017f, .0046f) - .0040f * pyBump(x, y, 0, mouth, .024f, .0017f);
-  float muzzle = .0055f * pyBump(x, y, 0, .094f, .027f, .019f) - .0014f * pyBump(x, y, 0, .1055f, .0035f, .005f) - .0036f * pyBump(x, y, 0, .0775f, .018f, .005f);
-  float chin = .0062f * pyBump(x, y, 0, .057f, slender ? .014f : .020f, .012f);
-  float brow = .0055f * soft * pyBump(a, y, .028f, .184f, .022f, .008f), socket = -.0090f * pyBump(a, y, pyEyeX, .162f, .018f, .0115f);
-  float cheek = .0050f * pyBump(a, y, .047f, .137f, .017f, .014f) - .0030f * soft * pyBump(a, y, .050f, .100f, .013f, .018f);
-  return nose + wings + lips + muzzle + chin + brow + socket + cheek;
+static const float pyEyeX = .0325f, pyEyeY = .159f, pyEyeZ = -.0590f;
+static float pyEyeK = 1.2f;
+static v3 pyFaceAt(float x, float y) {
+  const Sculpt& s = pyHeads[pyHeadNow].skin;
+  float z = -.150f;
+  for (int i = 0; i < 40 && z < 0; i++) {
+    float d = s.dist({x, y, z});
+    if (d < .0004f) break;
+    z += std::max(d * .85f, .0004f);
+  }
+  return {x, y, z};
 }
 
-static v3 pyFaceAt(float x, float y, bool slender) {
-  PyRing r = pySkullAt(y);
-  return {x, y, -r.front * sqrtf(std::max(.02f, 1 - x * x / (r.rx * r.rx))) - pyFaceRelief(x, y, slender)};
+static float pyHairline(float turn) {
+  static const float at[8] = {.226f, .222f, .205f, .150f, .176f, .128f, .088f, .078f};
+  float t = clampf(turn / PI * 7, 0, 6.999f);
+  int i = (int)t;
+  return lerp(at[i], at[i + 1], smoothstep(0, 1, t - i));
 }
 
 static void pyHeadSkin(Mesh& m, const m4& xf, const PyDress& d) {
-  int columns = d.lod ? 16 : 36, rows = d.lod ? 16 : 38, face = d.pick(LS_FACE);
+  const PyHeadMap& H = pyHeads[d.head];
+  int step = d.lod == 2 ? 8 : d.lod ? 2 : 1, columns = pySkinW / step, rows = pySkinH / step, face = d.pick(LS_FACE), mane = pyFaces[d.head].mane;
+  bool scalp = d.crowd ? mane != MN_NONE && mane != MN_FRINGE && mane != MN_VEIL : !d.lod && d.pick(LS_HAIR);
   bool slender = d.slender();
   uint32_t skin = d.colour(LS_SKIN), hair = d.colour(LS_HAIRCOL), lip = pyMix(skin, slender ? rgb(168, 62, 62) : rgb(150, 74, 68), slender ? .55f : .38f);
   PyGrid g(columns + 1, rows + 1);
   std::vector<uint8_t> bearded((columns + 1) * (rows + 1));
   for (int j = 0; j <= rows; j++) {
-    float t = (float)j / rows, y = t < .06f ? lerp(.030f, .046f, t / .06f) : t < .80f ? lerp(.046f, .196f, (t - .06f) / .74f) : lerp(.196f, .278f, 1 - powf(std::max(0.f, 1 - (t - .80f) / .20f), 1.7f));
-    PyRing r = pySkullAt(y);
     for (int k = 0; k <= columns; k++) {
-      float s = 2.f * k / columns - 1, a = PI / 2 + PI * (.34f * s + .66f * s * s * s), cs = cosf(a), sn = sinf(a);
-      v3 p{r.rx * cs * (slender ? .965f : 1), y, -(sn > 0 ? r.front : r.back) * sn};
+      int at = j * step * (pySkinW + 1) + k * step;
+      v3 dir = pySkinDir((float)(k % columns) / columns, (float)j / rows), p = pySkinO + dir * H.r[at];
+      float y = p.y, a = atan2f(-dir.z, dir.x), sn = sinf(a);
       uint32_t c = skin;
-      float ao = lerp(.62f, 1, smoothstep(.030f, .062f, y)), ax = fabsf(p.x);
+      float ao = lerp(.55f, 1, smoothstep(.030f, .062f, y)) * lerp(1, H.ao[at] / 255.f, .55f), ax = fabsf(p.x);
       if (sn > 0) {
-        float front = std::min(1.f, sn * 1.7f), ex = (ax - pyEyeX) / .0186f, ey = (y - pyEyeY) / .0105f, eye = smoothstep(1.15f, .55f, sqrtf(ex * ex + ey * ey));
-        p.z -= front * pyFaceRelief(p.x, y, slender) - .0085f * eye;
-        float mouth = .0925f + 3.2f * p.x * p.x, vermilion = saturate(1.5f * pyBump(p.x, y, 0, mouth + .0045f, .021f, .0045f) + 1.6f * pyBump(p.x, y, 0, mouth - .0058f, .0185f, .0052f) - .35f);
-        c = pyMix(c, pyMix(skin, rgb(196, 84, 70), .55f), .34f * pyBump(ax, y, .043f, .133f, .018f, .015f) + .30f * pyBump(p.x, y, 0, .121f, .014f, .010f));
-        c = pyMix(c, lip, vermilion);
-        c = shade(c, 1 - .50f * pyBump(p.x, y, 0, mouth, .021f, .0017f) - .50f * pyBump(ax, y, .0068f, .1118f, .0044f, .0026f) - .17f * pyBump(ax, y, .0185f, .121f, .003f, .010f) - .14f * pyBump(ax, y, pyEyeX, .150f, .015f, .005f));
-        ao *= 1 - .38f * pyBump(ax, y, .0165f, .158f, .008f, .014f) - .20f * pyBump(ax, y, .0165f, .128f, .005f, .013f) - .34f * pyBump(p.x, y, 0, .1085f, .013f, .0045f) - .26f * pyBump(p.x, y, 0, .078f, .017f, .004f);
+        float mouth = .0925f + 7.6f * p.x * p.x, vermilion = saturate(1.5f * pyBump(p.x, y, 0, mouth + .0045f, .021f, .0045f) + 1.6f * pyBump(p.x, y, 0, mouth - .0058f, .0185f, .0052f) - .35f);
+        c = pyMix(c, pyMix(skin, rgb(196, 84, 70), .55f), .22f * pyBump(ax, y, .045f, .131f, .018f, .015f) + .30f * pyBump(p.x, y, 0, .121f, .015f, .011f));
+        c = pyMix(c, lip, vermilion * (d.lod ? 1 : .25f));
+        c = shade(c, 1 - (d.lod ? .50f : .08f) * pyBump(p.x, y, 0, mouth, .021f, .0017f) - .50f * pyBump(ax, y, .0082f, .1118f, .0052f, .0028f) - .17f * pyBump(ax, y, .0185f, .121f, .003f, .010f) - .06f * pyBump(ax, y, pyEyeX, .150f, .015f, .005f));
+        ao *= 1 - .30f * pyBump(ax, y, pyEyeX, .176f, .018f, .006f) - .20f * smoothstep(.066f, .050f, y) - .30f * pyBump(ax, y, .0140f, .160f, .007f, .014f) - .20f * pyBump(ax, y, .0165f, .128f, .005f, .013f) - .48f * pyBump(p.x, y, 0, .1085f, .015f, .0045f) - .26f * pyBump(p.x, y, 0, .078f, .017f, .004f);
         if (face >= FACE_STUBBLE) {
-          float jaw = smoothstep(.128f, .098f, y - ax * .75f) * (1 - .95f * pyBump(p.x, y, 0, .0925f, .022f, .0085f)) * (1 - .7f * pyBump(p.x, y, 0, .079f, .007f, .004f));
-          float lipHair = pyBump(p.x, y, 0, .1050f - 5 * p.x * p.x, .024f, .0052f);
+          float jaw = smoothstep(.112f, .092f, y - ax * .62f) * (1 - .97f * pyBump(p.x, y, 0, .124f, .022f, .014f)) * (1 - .95f * pyBump(p.x, y, 0, .0925f, .022f, .0085f)) * (1 - .7f * pyBump(p.x, y, 0, .079f, .007f, .004f));
+          float bushy = face == FACE_MOUSTACHE ? 1.35f : 1, lipHair = std::min(1.f, 1.25f * pyBump(p.x, y, 0, .1035f - 7 * p.x * p.x, .025f * bushy, .0056f * bushy));
           float cover = face == FACE_MOUSTACHE ? lipHair : std::max(jaw, lipHair * .9f), grain = pyVn(p.x * 900 + 500, y * 260);
-          float strength = face == FACE_STUBBLE ? .16f + .22f * grain : .80f + .2f * grain, thick = face == FACE_FULL_BEARD ? .013f : face == FACE_STUBBLE ? 0 : .0035f;
+          float strength = face == FACE_STUBBLE ? .16f + .22f * grain : .80f + .2f * grain, thick = face == FACE_FULL_BEARD ? .013f : face == FACE_STUBBLE ? 0 : face == FACE_MOUSTACHE ? .0085f : .0045f;
           c = pyMix(c, shade(hair, .8f + .45f * grain), cover * strength);
           p += v3{p.x * 2.2f, -.35f, -1} * (cover * thick * (.7f + .5f * grain));
           bearded[j * (columns + 1) + k] = face >= FACE_MOUSTACHE && cover > .55f;
         }
+      }
+      if (scalp) {
+        float turn = fabsf(wrapPi(a - PI / 2)), line = pyHairline(turn) + (d.crowd ? .014f : 0);
+        c = pyMix(c, hair, .75f * smoothstep(line - lerp(.007f, .024f, smoothstep(.6f, 1.4f, turn)), line + .004f, y));
       }
       c = shade(c, .965f + .07f * pyVn(p.x * 80 + 90, y * 80 + p.z * 60 + 17));
       g.set(j, k, p, c, ao);
@@ -249,49 +445,96 @@ static void pyHeadSkin(Mesh& m, const m4& xf, const PyDress& d) {
     if (bearded[i]) m.v[first + i].a.mat = M_HAIR;
 }
 
-static void pyEye(Mesh& m, const m4& xf, const PyDress& d, float side) {
-  static const uint32_t irises[6] = {rgb(74, 48, 30), rgb(58, 38, 26), rgb(92, 74, 42), rgb(78, 98, 84), rgb(84, 112, 134), rgb(104, 88, 58)};
-  const v3 centre{side * pyEyeX, pyEyeY, pyEyeZ}, radius{.0150f, .0122f, .0125f};
-  uint32_t skin = d.colour(LS_SKIN), iris = d.pick(LS_SKIN) >= 4 ? irises[1] : irises[(d.pick(LS_HAIRCOL) + d.pick(LS_FACE)) % 6];
-  int seg = d.lod ? 7 : 16;
-  static const float reach[7] = {.02f, .20f, .22f, .40f, .47f, .52f, 1.40f};
-  const uint32_t tints[7] = {rgb(8, 7, 7), rgb(8, 7, 7), shade(iris, 1.25f), iris, shade(iris, .35f), rgb(214, 205, 196), rgb(188, 166, 154)};
-  PyGrid ball(seg + 1, 7);
-  for (int j = 0; j < 7; j++)
+static v3 pyEyeAt(float side) { return {side * pyEyeX, pyEyeY, pyEyeZ}; }
+static v3 pyEyeR{.0180f, .01464f, .0150f};
+static void pyUseHead(int kind) { pyHeadNow = kind; pyEyeK = pyFaces[kind].eye; pyEyeR = {.0150f * pyEyeK, .0122f * pyEyeK, .0125f * pyEyeK}; }
+
+static void pyEyeBall(Mesh& m, const m4& xf, const PyDress& d, v3 centre) {
+  static const uint32_t irises[6] = {rgb(92, 60, 36), rgb(66, 42, 28), rgb(116, 92, 48), rgb(84, 116, 92), rgb(78, 118, 150), rgb(122, 100, 62)};
+  uint32_t iris = d.pick(LS_SKIN) >= 4 ? irises[1] : irises[(d.pick(LS_HAIRCOL) + d.pick(LS_FACE)) % 6];
+  int seg = d.lod ? 7 : 13;
+  static const float reach[8] = {.02f, .21f, .23f, .42f, .49f, .55f, .95f, 1.40f};
+  const uint32_t tints[8] = {rgb(8, 7, 7), rgb(8, 7, 7), shade(iris, .8f), shade(iris, 1.35f), shade(iris, .30f), rgb(238, 230, 218), rgb(228, 214, 200), rgb(188, 166, 154)};
+  PyGrid ball(seg + 1, 8);
+  for (int j = 0; j < 8; j++)
     for (int k = 0; k <= seg; k++) {
-      float a = 2 * PI * (k % seg) / seg, off = reach[j];
-      ball.set(j, k, centre + v3{radius.x * sinf(off) * cosf(a) * (j == 6 ? 1.08f : .83f), radius.y * sinf(off) * sinf(a), -radius.z * cosf(off)}, tints[j], .95f - .35f * std::max(0.f, sinf(a)) * sinf(off));
+      float a = 2 * PI * (k % seg) / seg, off = reach[j], high = sinf(a) * sinf(off);
+      ball.set(j, k, centre + v3{pyEyeR.x * sinf(off) * cosf(a) * (j == 7 ? 1.08f : .83f), pyEyeR.y * sinf(off) * sinf(a), -pyEyeR.z * cosf(off)}, shade(tints[j], j > 1 ? 1 - .42f * smoothstep(.12f, .42f, high) : 1), 1 - .40f * smoothstep(.10f, .40f, high));
     }
   pyStitch(m, xf, ball, M_SKIN, true);
-  int around = d.lod ? 8 : 20;
+  uint32_t first = (uint32_t)m.v.size();
+  int n = d.lod ? 4 : 9;
+  for (int k = 0; k < n; k++) {
+    float a = 2 * PI * k / n;
+    m.vert(mulP(xf, centre + v3{.0026f + .0017f * cosf(a), .0024f + .0017f * sinf(a), -pyEyeR.z * .990f - .0010f}), norm(mulD(xf, v3{0, .5f, -1})), M_FLAT, rgb(255, 253, 246), {0, 0});
+  }
+  for (int k = 1; k + 1 < n; k++) m.tri(first, first + k + 1, first + k);
+}
+
+static v3 pyLidAt(const v3& centre, float x, float y, float lift) {
+  float q = 1 - powf(x / (.0166f * pyEyeK), 2) - powf(y / (.0135f * pyEyeK), 2);
+  return centre + v3{x, y, -(pyEyeR.z + lift) * sqrtf(std::max(.06f, q))};
+}
+
+static void pyEye(Mesh& m, const m4& xf, const PyDress& d, float side) {
+  const v3 centre = pyEyeAt(side);
+  uint32_t skin = d.colour(LS_SKIN);
+  if (d.lod && !d.crowd) pyEyeBall(m, xf, d, centre);
+  int around = d.lod ? 8 : 22;
   PyGrid lid(around + 1, 5);
   for (int k = 0; k <= around; k++) {
     float a = 2 * PI * (k % around) / around, cs = cosf(a), sn = sinf(a), upper = std::max(0.f, sn);
-    float ox = .0132f * cs, oy = (sn > 0 ? .0052f : .0043f) * sn + side * cs * .0007f + (sn > 0 ? .0008f * -cs * side : 0);
-    auto onBall = [&](float sx, float sy, float lift) {
-      float x = ox * sx, y = oy * sy, q = 1 - powf(x / .0166f, 2) - powf(y / .0135f, 2);
-      return centre + v3{x, y, -(radius.z + lift) * sqrtf(std::max(.06f, q))};
-    };
-    v3 rim = pyFaceAt(centre.x + ox * 1.46f, centre.y + (sn > 0 ? .0125f : .0112f) * sn, d.slender());
-    rim.z -= .0004f;
+    float ox = .0132f * pyEyeK * cs, oy = pyEyeK * ((sn > 0 ? .0072f - .0018f * pyFaces[d.head].age - (d.crowd ? .0008f : 0) : .0053f) * sn + side * cs * .0007f + (sn > 0 ? .0008f * -cs * side : 0));
+    auto onBall = [&](float sx, float sy, float lift) { return pyLidAt(centre, ox * sx, oy * sy, lift); };
+    v3 rim = pyFaceAt(centre.x + ox * (cs * side < 0 ? 1.20f : 1.42f), centre.y + (sn > 0 ? .0135f : .0112f) * pyEyeK * sn);
+    rim.z += .0011f;
     uint32_t lash = upper > .1f ? rgb(24, 18, 16) : shade(pyMix(skin, rgb(170, 90, 80), .4f), .82f);
     lid.set(0, k, onBall(1, 1, -.0006f), lash);
-    lid.set(1, k, onBall(1.01f, 1.03f, .0013f + (d.slender() ? .0010f * upper : 0)), lash);
-    lid.set(2, k, onBall(1.05f, 1.22f, .0014f), shade(skin, .93f));
-    lid.set(3, k, lerp(onBall(1.15f, 1.55f, .0012f), rim, .35f), shade(skin, 1 - .28f * upper), .85f);
+    lid.set(1, k, onBall(1.01f, 1.03f, .0016f + (d.slender() ? .0014f * upper : 0)), lash);
+    lid.set(2, k, onBall(1.05f, 1.22f, .0018f), shade(skin, .95f));
+    lid.set(3, k, lerp(onBall(1.15f, 1.55f, .0014f), rim, .35f), shade(skin, 1 - .22f * upper), .84f);
     lid.set(4, k, rim, shade(skin, .97f));
   }
   pyStitch(m, xf, lid, M_SKIN, true);
+  if (d.lod) return;
+  for (int k = 0; k < 13; k++) {
+    float a = PI * (.06f + .88f * k / 12), cs = cosf(a), sn = sinf(a), ox = .0132f * pyEyeK * cs, oy = pyEyeK * .0074f * sn, out = .0013f + .0022f * std::max(0.f, cs * side) + (d.slender() ? .0022f : 0);
+    v3 p = pyLidAt(centre, ox, oy, .0012f), tip = p + v3{cs * out * .7f, out * .75f, -out}, w{.0009f, 0, 0};
+    uint32_t i = (uint32_t)m.v.size();
+    for (v3 v : {p - w, p + w, tip}) m.vert(mulP(xf, v), norm(mulD(xf, v3{0, .4f, -1})), M_HAIR, rgb(26, 19, 17), {0, 0});
+    m.tri(i, i + 1, i + 2);
+    m.tri(i, i + 2, i + 1);
+  }
 }
 
-static void pyBrow(Mesh& m, const m4& xf, const PyDress& d, float side) {
+static void pyBlink(Mesh& m, const m4& xf, const PyDress& d) {
+  uint32_t skin = shade(d.colour(LS_SKIN), .93f);
+  for (float side : {-1.f, 1.f}) {
+    PyGrid shut(13, 6);
+    for (int j = 0; j < 6; j++)
+      for (int k = 0; k < 13; k++) {
+        static const float level[6] = {-1.12f, -.80f, -.62f, -.55f, .3f, 1.15f};
+        float c = 1 - k / 6.f, wide = sqrtf(std::max(0.f, 1 - c * c * .96f));
+        shut.set(j, k, pyLidAt(pyEyeAt(side), .0140f * pyEyeK * c, .0072f * pyEyeK * level[j] * wide, .0026f), j == 2 || j == 3 ? rgb(26, 19, 17) : skin, j < 2 ? .8f : 1);
+      }
+    pyStitch(m, xf, shut, M_SKIN, false);
+  }
+}
+
+struct PyMood { float smile, open, brow, furrow, quirk; };
+enum { MOOD_CALM, MOOD_EFFORT, MOOD_JOY, MOOD_WINCE, MOOD_CURIOUS, MOOD_COUNT };
+static const PyMood pyMoods[MOOD_COUNT] = {{.35f, 0, .05f, 0, .15f}, {-.35f, .45f, -.45f, 1, 0}, {1.15f, .95f, .80f, -.2f, 0}, {-.85f, .60f, -.55f, 1.2f, 0}, {.30f, .28f, .85f, -.1f, .6f}};
+static int pyMoodNow = MOOD_CALM;
+
+static void pyBrow(Mesh& m, const m4& xf, const PyDress& d, float side, const PyMood& mood) {
   uint32_t hair = d.pick(LS_HAIRCOL) >= 7 ? shade(d.colour(LS_HAIRCOL), .7f) : shade(d.colour(LS_HAIRCOL), .85f);
   int strokes = d.lod ? 8 : 26;
   for (int i = 0; i < strokes; i++)
     for (int layer = 0; layer < (d.lod ? 1 : 2); layer++) {
-      float t = (i + .5f * layer) / strokes, x = lerp(.0125f, .0475f, t), arch = .1775f + .0068f * sinf(PI * powf(t, 1.4f) * .85f) - .0015f * t;
-      float width = (d.lod ? .0030f : .0018f) * (d.slender() ? .8f : 1.15f), length = lerp(.0062f, .0050f, t) * (d.slender() ? .8f : 1.f), lean = lerp(.80f, 1.50f, t);
-      v3 root = pyFaceAt(side * x, arch - .0022f + .0022f * layer, d.slender()), tip = pyFaceAt(side * (x + length * sinf(lean)), arch - .0022f + .0022f * layer + length * cosf(lean), d.slender());
+      float t = (i + .5f * layer) / strokes, x = lerp(.0130f, .0510f, t), arch = .1825f + .0082f * sinf(PI * powf(t, 1.4f) * .85f) - .0015f * t + .0075f * (mood.brow + (side > 0 ? mood.quirk : -.4f * mood.quirk)) - .0070f * mood.furrow * (1 - t) * (1 - t);
+      x -= .0030f * std::max(0.f, mood.furrow) * (1 - t);
+      float width = (d.lod ? .0036f : .0024f) * (d.slender() ? .85f : 1.2f), length = lerp(.0088f, .0062f, t) * (d.slender() ? .8f : 1.1f), lean = lerp(.80f, 1.50f, t);
+      v3 root = pyFaceAt(side * x, arch - .0022f + .0022f * layer), tip = pyFaceAt(side * (x + length * sinf(lean)), arch - .0022f + .0022f * layer + length * cosf(lean));
       root.z -= .0008f;
       tip.z -= .0014f;
       uint32_t first = (uint32_t)m.v.size();
@@ -303,31 +546,40 @@ static void pyBrow(Mesh& m, const m4& xf, const PyDress& d, float side) {
 }
 
 static void pyEar(Mesh& m, const m4& xf, const PyDress& d, float side) {
-  m4 place = xf * translate({side * .0675f, .1500f, .010f}) * rotY(side * -.42f) * rotX(-.16f);
-  static const float reach[7] = {.86f, .98f, 1.f, .86f, .66f, .40f, .02f}, out[7] = {-.004f, .004f, .0090f, .0092f, .0046f, .0036f, -.0030f}, tone[7] = {.8f, .92f, 1, .97f, .74f, .84f, .5f};
-  int around = d.lod ? 6 : 14;
+  int style = d.crowd ? HAIR_SHORT : d.pick(LS_HAIR), hat = d.pick(LS_HAT);
+  float size = (style >= HAIR_AFRO && style <= HAIR_LONG) || hat == HAT_HEADPHONES || hat == HAT_HELMET ? 1.08f : pyFaces[d.head].ear;
+  m4 place = xf * translate({side * .0670f, .1470f, .012f}) * rotY(side * (-.42f - .35f * (size - 1))) * rotX(-.16f) * scaleM({size, size, size});
+  static const float fineReach[11] = {.84f, .96f, 1.f, .97f, .88f, .80f, .66f, .54f, .42f, .24f, .03f}, fineOut[11] = {-.005f, .003f, .0085f, .0112f, .0098f, .0052f, .0088f, .0070f, .0010f, -.0030f, -.0075f}, fineTone[11] = {.78f, .92f, 1, 1.05f, .98f, .70f, .95f, .90f, .66f, .52f, .34f};
+  static const float farReach[7] = {.86f, .98f, 1.f, .86f, .66f, .40f, .02f}, farOut[7] = {-.004f, .004f, .0090f, .0092f, .0046f, .0036f, -.0030f}, farTone[7] = {.8f, .92f, 1, .97f, .74f, .84f, .5f};
+  const float *reach = d.lod ? farReach : fineReach, *out = d.lod ? farOut : fineOut, *tone = d.lod ? farTone : fineTone;
+  int rings = d.lod ? 7 : 11;
+  int around = d.lod ? 6 : 16;
   uint32_t skin = pyMix(d.colour(LS_SKIN), rgb(196, 90, 76), .16f);
-  PyGrid g(around + 1, 7);
-  for (int j = 0; j < 7; j++)
+  PyGrid g(around + 1, rings);
+  for (int j = 0; j < rings; j++)
     for (int k = 0; k <= around; k++) {
       float a = 2 * PI * (k % around) / around, y = sinf(a), z = side * -cosf(a), lobe = 1 - .30f * smoothstep(-.2f, -1, y), back = z > 0 ? 1.f : .72f;
       g.set(j, k, {side * out[j] * (z < -.55f ? .45f : 1), y * .0305f * reach[j], z * .0175f * reach[j] * lobe * back}, shade(skin, tone[j]), tone[j]);
     }
   pyStitch(m, place, g, M_SKIN, true);
+  if (d.lod) return;
+  pyBall(m, place, {side * .0045f, -.003f, -.0085f}, {.0040f, .0058f, .0032f}, 6, M_SKIN, skin);
+  pyBall(m, place, {side * .0035f, -.0235f, -.0015f}, {.0046f, .0072f, .0068f}, 6, M_SKIN, shade(skin, 1.03f));
 }
 
-static void pyMouth(Mesh& m, const m4& xf, const PyDress& d) {
-  static const float level[9] = {-1.04f, -.80f, -.45f, -.14f, 0, .14f, .45f, .80f, 1.04f}, puff[9] = {-.0006f, .0016f, .0026f, .0012f, -.0022f, .0010f, .0021f, .0013f, -.0006f}, tone[9] = {.96f, 1, 1.06f, .84f, .34f, .72f, .90f, .96f, .98f};
-  int across = d.lod ? 5 : 16;
-  uint32_t skin = d.colour(LS_SKIN), lip = pyMix(skin, d.slender() ? rgb(172, 58, 62) : rgb(156, 74, 68), d.slender() ? .52f : .36f);
-  PyGrid g(across + 1, 9);
-  for (int j = 0; j < 9; j++)
+static void pyMouth(Mesh& m, const m4& xf, const PyDress& d, const PyMood& mood) {
+  static const float level[12] = {-1.04f, -.80f, -.45f, -.14f, -.02f, -.01f, .01f, .02f, .14f, .45f, .80f, 1.04f}, puff[12] = {-.0006f, .0018f, .0031f, .0018f, -.0010f, -.0012f, -.0012f, -.0010f, .0014f, .0026f, .0015f, -.0006f}, tone[12] = {.96f, 1, 1.10f, .84f, .34f, .30f, .30f, .32f, .72f, .90f, .96f, .98f};
+  int across = d.lod ? 5 : 20;
+  uint32_t skin = d.colour(LS_SKIN), lip = pyMix(skin, d.slender() ? rgb(172, 58, 62) : rgb(156, 74, 68), d.slender() ? .52f : .42f);
+  PyGrid g(across + 1, 12);
+  for (int j = 0; j < 12; j++)
     for (int k = 0; k <= across; k++) {
-      float s = 1 - 2.f * k / across, x = s * .0245f, full = powf(std::max(0.f, 1 - s * s), .62f), bow = 1 - .20f * expf(-powf(s / .13f, 2)), y = .0925f + 3.2f * x * x;
-      v3 p = pyFaceAt(x, y + level[j] * full * (level[j] > 0 ? .0078f * bow : .0092f), d.slender());
-      p.z -= .0004f + puff[j] * full;
-      bool edge = j == 0 || j == 8;
-      g.set(j, k, p, edge ? pyMix(skin, lip, .45f) : shade(lip, tone[j]), j == 4 ? .5f : 1);
+      float s = 1 - 2.f * k / across, x = s * .0285f * (1 + .16f * std::max(0.f, mood.smile) - .10f * std::max(0.f, -mood.smile)), full = powf(std::max(0.f, 1 - s * s), .62f), bow = 1 - .20f * expf(-powf(s / .13f, 2)), y = .0925f + (7.6f + 6.5f * mood.smile) * x * x;
+      float part = j < 6 ? -.0092f * mood.open * full * (j < 5 ? 1 : .62f) : .0026f * mood.open * full * (j > 6 ? 1 : -1.3f);
+      v3 p = pyFaceAt(x, y + level[j] * full * (level[j] > 0 ? .0078f * bow : .0092f) + part);
+      bool edge = j == 0 || j == 11, inside = mood.open > 0 && j > 3 && j < 8;
+      p.z -= .0006f + (inside ? .0012f : puff[j]) * full;
+      g.set(j, k, p, inside ? (j >= 6 && fabsf(s) < .78f ? rgb(220, 208, 190) : rgb(74, 26, 26)) : edge ? pyMix(skin, lip, .45f) : shade(lip, tone[j]), inside ? .8f : j == 5 || j == 6 ? .5f : 1);
     }
   pyStitch(m, xf, g, M_SKIN, false);
 }
@@ -339,22 +591,16 @@ static void pyFreckles(Mesh& m, const m4& xf, const PyDress& d) {
     float x = (r.f() + r.f() - 1) * .056f, y = .133f + (r.f() + r.f() - 1) * .022f, size = r.r(.0005f, .0011f);
     uint32_t first = (uint32_t)m.v.size();
     for (int k = 0; k < 5; k++) {
-      v3 p = pyFaceAt(x + size * cosf(k * 2 * PI / 5), y + size * sinf(k * 2 * PI / 5), d.slender());
+      v3 p = pyFaceAt(x + size * cosf(k * 2 * PI / 5), y + size * sinf(k * 2 * PI / 5));
       m.vert(mulP(xf, p - v3{0, 0, .0004f}), norm(mulD(xf, norm(v3{x * 9, 0, -1}))), M_SKIN, tint, {0, 0});
     }
     for (int k = 1; k < 4; k++) m.tri(first, first + k + 1, first + k);
   }
 }
 
-static float pyHairline(float turn) {
-  static const float at[8] = {.226f, .222f, .205f, .150f, .176f, .128f, .088f, .078f};
-  float t = clampf(turn / PI * 7, 0, 6.999f);
-  int i = (int)t;
-  return lerp(at[i], at[i + 1], smoothstep(0, 1, t - i));
-}
-
 static void pyHairCap(Mesh& m, const m4& xf, const PyDress& d, float top, float sides, float rough, float curl) {
-  int columns = d.lod ? 14 : 42, rows = d.lod ? 7 : 15;
+  bool curly = d.pick(LS_HAIR) == HAIR_CURLY;
+  int columns = d.lod ? 14 : curly ? 26 : 34, rows = d.lod ? 7 : curly ? 9 : 12;
   bool pressed = d.pick(LS_HAT) && d.pick(LS_HAT) != HAT_HEADPHONES && d.pick(LS_HAT) != HAT_HEADBAND;
   uint32_t hair = d.colour(LS_HAIRCOL);
   PyGrid g(columns + 1, rows + 1);
@@ -363,7 +609,7 @@ static void pyHairCap(Mesh& m, const m4& xf, const PyDress& d, float top, float 
       float a = PI / 2 + 2 * PI * (k % columns) / columns, cs = cosf(a), sn = sinf(a), turn = fabsf(wrapPi(a - PI / 2)), line = pyHairline(turn), t = (float)j / rows;
       float y = lerp(line - .006f, .278f, .28f * t + .72f * (1 - powf(std::max(0.f, 1 - t), 1.6f)));
       PyRing r = pySkullAt(y);
-      float strand = pyVn(a * 11 + 40 + 2 * sinf(y * 30), y * 9) - .5f, clump = pyVn(a * curl + 9, y * curl * 11 + 5) - .4f;
+      float strand = pyVn(a * 11 + 40 + 2 * sinf(y * 30), y * 9) - .5f, lock = 1 - fabsf(sinf(a * curl + 2.2f * sinf(y * 24 + a) + 7 * y)), clump = .55f * (pyVn(a * curl + 9, y * curl * 11 + 5) - .4f) + .62f * (sqrtf(lock) - .55f);
       float depth = lerp(sides, top, smoothstep(.165f, .245f, y));
       if (pressed) depth = std::min(depth, y > .185f ? .0015f : .012f);
       float edge = smoothstep(line - .005f, line + .014f, y), lift = lerp(-.0055f, depth + strand * std::min(.006f, depth * .5f) + clump * rough * (pressed ? .3f : 1), edge);
@@ -413,22 +659,95 @@ static void pyLock(Mesh& m, const m4& xf, const PyDress& d, v3 a, v3 b, v3 c, fl
   pySweep(m, xf, path, r, n, d.seg(9), M_HAIR, shade(d.colour(LS_HAIRCOL), .95f), .8f);
 }
 
+static void pyTufts(Mesh& m, const m4& xf, const PyDress& d, int count, float reach, float girth, float curl) {
+  bool pressed = d.pick(LS_HAT) && d.pick(LS_HAT) != HAT_HEADPHONES && d.pick(LS_HAT) != HAT_HEADBAND;
+  Rng r{4242};
+  uint32_t hair = d.colour(LS_HAIRCOL);
+  for (int i = 0; i < count; i++) {
+    float t = (i + .5f) / count, a = PI / 2 + i * 2.39996f, turn = fabsf(wrapPi(a - PI / 2)), y = std::min(.268f, lerp(pyHairline(turn) + .010f, .270f, powf(t, .75f)));
+    float swirl = r.r(-.9f, .9f), size = r.r(.78f, 1.2f), tone = r.r(.70f, 1.02f);
+    if (pressed && y > .175f) continue;
+    PyRing q = pySkullAt(y);
+    float cs = cosf(a), sn = sinf(a), depth = sn > 0 ? q.front : q.back;
+    v3 p{q.rx * cs, y, -depth * sn}, n = norm(v3{cs / q.rx, (y - .17f) * 90 * smoothstep(.16f, .26f, y) + .001f, -sn / depth}), fall = norm(v3{cs * .3f, -1, -sn * .3f + .15f}), flow = norm(fall - n * dot(fall, n)), across = cross(n, flow);
+    flow = norm(flow + across * swirl);
+    float L = reach * size;
+    v3 b = p + n * (L * .80f) + flow * (L * .30f), c = p + n * (L * (.18f + .26f * curl)) + flow * (L * 1.15f) + across * (curl * L * .65f * swirl), path[6];
+    float w[6];
+    int steps = d.lod ? 3 : 5;
+    for (int q = 0; q < steps; q++) {
+      float u = (float)q / (steps - 1);
+      path[q] = p * ((1 - u) * (1 - u)) + b * (2 * u * (1 - u)) + c * (u * u);
+      w[q] = girth * size * (.80f + .9f * u - 1.52f * u * u * u);
+    }
+    pySweep(m, xf, path, w, steps, d.lod ? 4 : 6, M_HAIR, shade(hair, tone), .70f);
+  }
+}
+
+static void pyCurl(Mesh& m, const m4& xf, v3 root, v3 n, v3 flow, float length, float coil, float turns, float width, uint32_t hair, float phase, int steps) {
+  v3 across = cross(n, flow), path[12], side{};
+  for (int i = 0; i < steps; i++) {
+    float t = (float)i / (steps - 1), a = phase + turns * 2 * PI * t, grow = coil * smoothstep(0, .30f, t) * (1 - .30f * t);
+    path[i] = root + flow * (length * (t - .18f * t * t)) + n * (grow * (1.15f + cosf(a)) + length * .30f * t * (1 - t)) + across * (grow * sinf(a) * 1.15f);
+  }
+  PyGrid g(5, steps);
+  for (int j = 0; j < steps; j++) {
+    float t = (float)j / (steps - 1), w = width * (.80f + 2.6f * t * (1 - t)) * (j == steps - 1 ? .22f : 1 - .35f * t), deep = .5f + .5f * cosf(phase + turns * 2 * PI * t);
+    v3 dir = norm(path[std::min(j + 1, steps - 1)] - path[std::max(j - 1, 0)]);
+    side = norm((j ? side : across) - dir * dot(j ? side : across, dir));
+    v3 other = cross(dir, side);
+    for (int k = 0; k < 5; k++) {
+      float a = 2 * PI * (k % 4) / 4 + .5f;
+      g.set(j, k, path[j] + side * (w * cosf(a)) + other * (w * .62f * sinf(a)), shade(hair, (.56f + .52f * smoothstep(0, .8f, t)) * ((k & 1) ? .90f : 1.06f)), .55f + .45f * std::max(deep, t));
+    }
+  }
+  pyStitch(m, xf, g, M_HAIR, true);
+}
+
+static void pyCurls(Mesh& m, const m4& xf, const PyDress& d) {
+  bool pressed = d.pick(LS_HAT) && d.pick(LS_HAT) != HAT_HEADPHONES && d.pick(LS_HAT) != HAT_HEADBAND;
+  Rng r{4242};
+  uint32_t hair = pyMix(d.colour(LS_HAIRCOL), shade(d.colour(LS_HAIRCOL), .8f), .6f);
+  const int count = 140;
+  for (int i = 0; i < count + 9; i++) {
+    bool stray = i >= count;
+    float t = stray ? r.r(.15f, 1) : (i + .5f) / count, a = PI / 2 + i * 2.39996f, turn = fabsf(wrapPi(a - PI / 2)), low = pyHairline(turn), y = std::min(.270f, lerp(low + .004f, .274f, powf(t, .53f)));
+    float swirl = r.r(-1, 1), size = r.r(.80f, 1.25f), tone = r.r(.78f, 1.12f), start = r.r(0, 6.28f);
+    if (pressed && y > .175f) continue;
+    PyRing q = pySkullAt(y);
+    float cs = cosf(a), sn = sinf(a), depth = sn > 0 ? q.front : q.back, top = smoothstep(.17f, .25f, y);
+    v3 p{q.rx * cs, y, -depth * sn}, n = norm(v3{cs / q.rx, (y - .17f) * 90 * smoothstep(.16f, .26f, y) + .001f, -sn / depth}), fall = norm(v3{cs * .3f, -1, -sn * .3f - .35f * top * (sn > 0)}), flow = norm(fall - n * dot(fall, n));
+    flow = norm(flow + cross(n, flow) * swirl * (.30f + .35f * top));
+    if (stray) {
+      v3 mid = p + n * (.027f * size + .008f * top) + flow * .012f, tip = mid - n * .004f + flow * (.018f * size) + cross(n, flow) * (.014f * swirl), path[4] = {p + n * .012f, lerp(p, mid, .7f) + n * .008f, mid, tip};
+      const float w[4] = {.0011f, .0011f, .0010f, .0006f};
+      pySweep(m, xf, path, w, 4, 3, M_HAIR, shade(hair, 1.15f));
+      continue;
+    }
+    float nape = smoothstep(.13f, .08f, y);
+    pyCurl(m, xf, p + n * lerp(.010f, .002f, nape), n, flow, lerp(.048f, .032f, nape) * size, lerp(.0092f, .0042f, nape) * size * lerp(.85f, 1.25f, top), lerp(1.05f, .60f, nape) * (swirl < 0 ? -1 : 1), lerp(.0092f, .0068f, nape) * size, shade(hair, tone), start, nape > .5f ? 5 : 6);
+  }
+}
+
 static void pyHair(Mesh& m, const m4& xf, const PyDress& d) {
   int style = d.pick(LS_HAIR);
   switch (style) {
     case HAIR_BALD: return;
     case HAIR_BUZZ: pyHairCap(m, xf, d, .0022f, .0016f, 0, 8); return;
-    case HAIR_SHORT: pyHairCap(m, xf, d, .018f, .0052f, .010f, 5); return;
-    case HAIR_CURLY: pyHairCap(m, xf, d, .030f, .017f, .022f, 9); return;
-    case HAIR_AFRO: pyHairCap(m, xf, d, .056f, .047f, .013f, 13); return;
-    case HAIR_BOB: pyHairCap(m, xf, d, .014f, .013f, .004f, 3); pyHairCurtain(m, xf, d, .035f, 1.02f); return;
-    case HAIR_LONG: pyHairCap(m, xf, d, .015f, .013f, .004f, 3); pyHairCurtain(m, xf, d, -.155f, 1.05f); return;
-    default: pyHairCap(m, xf, d, .009f, .007f, .002f, 3);
+    case HAIR_SHORT: pyHairCap(m, xf, d, .016f, .0062f, .010f, 5); pyTufts(m, xf, d, d.lod ? 5 : 26, .036f, .0150f, .3f); return;
+    case HAIR_CURLY:
+      if (d.lod) pyHairCap(m, xf, d, .024f, .013f, .016f, 6), pyTufts(m, xf, d, 7, .044f, .0215f, 1.0f);
+      else pyHairCap(m, xf, d, .022f, .012f, .014f, 9), pyCurls(m, xf, d);
+      return;
+    case HAIR_AFRO: pyHairCap(m, xf, d, .064f, .054f, .018f, 9); return;
+    case HAIR_BOB: pyHairCap(m, xf, d, .018f, .014f, .008f, 4); pyHairCurtain(m, xf, d, .035f, 1.02f); return;
+    case HAIR_LONG: pyHairCap(m, xf, d, .018f, .014f, .008f, 4); pyHairCurtain(m, xf, d, -.155f, 1.05f); return;
+    default: pyHairCap(m, xf, d, .012f, .008f, .006f, 4);
   }
-  if (style == HAIR_PONYTAIL) pyLock(m, xf, d, {0, .225f, .088f}, {0, .245f, .215f}, {0, -.02f, .150f}, .027f, 0);
-  if (style == HAIR_BUN) pyBall(m, xf, {0, .262f, .075f}, {.040f, .034f, .038f}, d.seg(16), M_HAIR, d.colour(LS_HAIRCOL));
+  if (style == HAIR_PONYTAIL) pyLock(m, xf, d, {0, .225f, .088f}, {0, .245f, .215f}, {0, -.03f, .170f}, .034f, 0);
+  if (style == HAIR_BUN) pyBall(m, xf, {0, .278f, .072f}, {.050f, .044f, .048f}, d.seg(16), M_HAIR, d.colour(LS_HAIRCOL));
   if (style == HAIR_BRAIDS)
-    for (float s : {-1.f, 1.f}) pyLock(m, xf, d, {s * .060f, .105f, .040f}, {s * .098f, .0f, .035f}, {s * .088f, -.19f, -.105f}, .0185f, 1);
+    for (float s : {-1.f, 1.f}) pyLock(m, xf, d, {s * .060f, .105f, .040f}, {s * .112f, .0f, .010f}, {s * .092f, -.150f, -.152f}, .0225f, 1);
 }
 
 static void pyHat(Mesh& m, const m4& xf, const PyDress& d) {
@@ -501,8 +820,8 @@ static void pyHat(Mesh& m, const m4& xf, const PyDress& d) {
       }
       pySweep(m, xf, arc, w, 15, 6, M_FLAT, shade(c, .8f), 2.4f);
       for (float s : {-1.f, 1.f}) {
-        pyBall(m, xf, {s * .083f, .152f, .010f}, {.013f, .040f, .035f}, d.seg(18), M_CLOTH, rgb(26, 26, 29));
-        pyBall(m, xf, {s * .095f, .154f, .010f}, {.012f, .034f, .030f}, d.seg(18), M_CARPAINT, c);
+        pyBall(m, xf, {s * .083f, .152f, .010f}, {.014f, .046f, .040f}, d.seg(18), M_CLOTH, rgb(26, 26, 29));
+        pyBall(m, xf, {s * .095f, .154f, .010f}, {.014f, .040f, .035f}, d.seg(18), M_CARPAINT, c);
       }
       return;
     }
@@ -514,7 +833,7 @@ static void pyEyewear(Mesh& m, const m4& xf, const PyDress& d) {
   if (!kind) return;
   bool round = kind == 2, dark = kind == 3;
   uint32_t frame = round ? rgb(150, 122, 74) : rgb(26, 23, 22);
-  float rx = round ? .0215f : .0245f, ry = round ? .0205f : .0180f, z = -.0925f, thick = round ? .0011f : .0019f;
+  float rx = round ? .0240f : .0265f, ry = round ? .0230f : .0205f, z = -.0965f, thick = round ? .0015f : .0026f;
   int n = d.lod ? 11 : 25;
   for (float s : {-1.f, 1.f}) {
     v3 loop[25];
@@ -537,18 +856,261 @@ static void pyEyewear(Mesh& m, const m4& xf, const PyDress& d) {
   pyRod(m, xf, {-.0095f, .160f, z - .002f}, {.0095f, .160f, z - .002f}, thick, thick, 5, round ? M_CHROME : M_CARPAINT, frame);
 }
 
+static void pyMane(Mesh& m, const m4& xf, const PyDress& d) {
+  const PyHeadMap& H = pyHeads[d.head];
+  if (H.h.empty()) return;
+  int step = d.lod == 2 ? 4 : 1, columns = pyManeW / step, rows = pyManeH / step, hat = d.pick(LS_HAT), mane = pyFaces[d.head].mane;
+  bool pressed = hat && hat != HAT_HEADPHONES && hat != HAT_HEADBAND && mane != MN_VEIL;
+  float rim = hat == HAT_HELMET || hat == HAT_BUCKET ? .172f : .197f;
+  uint32_t hair = mane == MN_VEIL ? d.colour(LS_HATCOL) : d.colour(LS_HAIRCOL);
+  PyGrid g(columns + 1, rows + 1);
+  std::vector<uint8_t> hidden((columns + 1) * (rows + 1));
+  for (int j = 0; j <= rows; j++)
+    for (int k = 0; k <= columns; k++) {
+      int at = j * step * (pyManeW + 1) + k * step;
+      float r = H.h[at], open = H.hao[at] / 255.f;
+      bool bare = r <= 0;
+      v3 dir = pyManeDir((float)(k % columns) / columns, (float)j / rows), p = pyManeO + dir * fabsf(r);
+      if (pressed && p.y > rim) bare = true, p = pyManeO + dir * .055f;
+      hidden[j * (columns + 1) + k] = bare;
+      float strand = mane == MN_VEIL ? .5f : pyVn(k * step * 1.7f + 9, j * step * .45f + 40);
+      g.set(j, k, p, shade(hair, (.62f + .46f * open) * (.80f + .42f * strand)), open);
+    }
+  size_t first = m.v.size(), start = m.i.size(), keep = start;
+  pyStitch(m, xf, g, mane == MN_VEIL ? M_CLOTH : M_HAIR, true);
+  for (size_t i = start; i < m.i.size(); i += 3) {
+    if (hidden[m.i[i] - first] && hidden[m.i[i + 1] - first] && hidden[m.i[i + 2] - first]) continue;
+    for (int k = 0; k < 3; k++) m.i[keep++] = m.i[i + k];
+  }
+  m.i.resize(keep);
+  if (mane != MN_BRAIDS) return;
+  for (float q : {-1.f, 1.f}) for (int i = 0; i < 6; i++) pyBall(m, xf, {q * (.074f + .003f * i), .100f - .036f * i, .014f - .010f * i}, {.019f, .024f, .019f}, 6, M_HAIR, shade(hair, i & 1 ? .85f : 1));
+}
+
 static void pyHead(Mesh& m, const m4& xf, const PyDress& d) {
+  pyUseHead(d.head);
   pyHeadSkin(m, xf, d);
-  pyMouth(m, xf, d);
+  if (d.lod) pyMouth(m, xf, d, pyMoods[MOOD_CALM]);
   if (d.pick(LS_FACE) == FACE_FRECKLES) pyFreckles(m, xf, d);
   for (float s : {-1.f, 1.f}) {
     pyEye(m, xf, d, s);
-    pyBrow(m, xf, d, s);
-    pyEar(m, xf, d, s);
+    if (d.lod) pyBrow(m, xf, d, s, pyMoods[MOOD_CALM]);
+    if (pyFaces[d.head].mane != MN_VEIL) pyEar(m, xf, d, s);
   }
-  pyHair(m, xf, d);
+  if (d.crowd) pyMane(m, xf, d);
+  else pyHair(m, xf, d);
   pyHat(m, xf, d);
   pyEyewear(m, xf, d);
+}
+
+static v3 pyOn(const PyRing* r, int n, float a, float y, float lift, float roundness = .92f) {
+  int j = 1;
+  while (j < n - 2 && r[j + 1].y < y) j++;
+  PyRing c = pyRingAt(r, n, j, saturate((y - r[j].y) / (r[j + 1].y - r[j].y)));
+  float cs = cosf(a), sn = sinf(a), square = powf(powf(fabsf(cs), 2 / roundness) + powf(fabsf(sn), 2 / roundness), -roundness * .5f);
+  cs *= square, sn *= square;
+  return {c.x + (c.rx + lift) * cs, y, c.z - ((sn > 0 ? c.front : c.back) + lift) * sn};
+}
+
+template <class At>
+static void pySlab(Mesh& m, const m4& xf, int columns, int rows, uint8_t mat, uint32_t tint, float thick, At at) {
+  PyGrid g(columns + 3, rows + 3);
+  for (int j = 0; j < g.h; j++)
+    for (int k = 0; k < g.w; k++) {
+      float u = saturate((k - 1.f) / columns), v = saturate((j - 1.f) / rows);
+      bool under = !j || !k || j == g.h - 1 || k == g.w - 1;
+      float rim = std::min(std::min(u, 1 - u) * columns, std::min(v, 1 - v) * rows);
+      g.set(j, k, at(u, v, under ? 0.f : thick), shade(tint, under ? .55f : rim < .5f ? 1.10f : 1 - .05f * pyVn(u * 9 + 7, v * 9 + 3)), under ? .45f : 1);
+    }
+  pyStitch(m, xf, g, mat, false);
+}
+
+template <class At>
+static void pyThread(Mesh& m, const m4& xf, float length, uint32_t tint, At at) {
+  int n = std::max(2, (int)(length / .0150f));
+  for (int i = 0; i < n; i++) {
+    v3 a = at((i + .18f) / n), b = at((i + .82f) / n), out = norm(v3{a.x, 0, a.z * 1.6f}), w = norm(cross(b - a, out)) * .0013f;
+    uint32_t first = (uint32_t)m.v.size();
+    for (v3 p : {a - w, b - w, b + w, a + w}) m.vert(mulP(xf, p + out * .0011f), norm(mulD(xf, out)), M_CLOTH, tint, {0, 0});
+    bool turned = dot(cross(b - a, w), out) < 0;
+    m.tri(first, first + (turned ? 2 : 1), first + (turned ? 1 : 2));
+    m.tri(first, first + (turned ? 3 : 2), first + (turned ? 2 : 3));
+  }
+}
+
+static void pyButton(Mesh& m, const m4& xf, v3 p, v3 out, float size = .0105f) {
+  v3 side = norm(cross(fabsf(out.y) > .8f ? v3{1, 0, 0} : v3{0, 1, 0}, out)), up = cross(out, side);
+  uint32_t horn = rgb(70, 42, 26);
+  PyGrid g(9, 4);
+  for (int j = 0; j < 4; j++)
+    for (int k = 0; k < 9; k++) {
+      static const float ring[4] = {1.f, .92f, .66f, .02f}, high[4] = {-.002f, .0050f, .0036f, .0030f}, tone[4] = {.6f, 1.5f, .85f, .7f};
+      float a = 2 * PI * (k % 8) / 8;
+      g.set(j, k, p + side * (size * ring[j] * cosf(a)) + up * (size * ring[j] * sinf(a)) + out * high[j], shade(horn, tone[j]), 1);
+    }
+  pyStitch(m, xf, g, M_FLAT, true);
+}
+
+static float pyCrush(float a, float y, float centre, float spread) {
+  float q = (y - centre) / spread, w = fabsf(sinf(y * 74 + 1.25f * cosf(a) + .7f * sinf(2 * a + centre * 9)));
+  return expf(-q * q) * (.62f - 1.25f * sqrtf(w) + .30f * pyVn(cosf(a) * 2 + 9, y * 20 + 9));
+}
+
+static uint32_t pyCoatTint(const PyDress& d) { return pyMix(shade(d.colour(LS_TOPCOL), .86f), rgb(120, 84, 40), .16f); }
+
+static void pyCoatTrim(Mesh& m, const m4& xf, const PyDress& d, const PyRing* r, int n) {
+  uint32_t c = pyCoatTint(d), thread = pyMix(c, rgb(250, 226, 170), .45f);
+  auto capeEdge = [](float u) { return .318f - .030f * sinf(PI * u) + .012f * powf(fabsf(2 * u - 1), 4); };
+  auto cape = [&](float u, float v, float lift) {
+    float a = lerp(PI - .30f, 2 * PI + .30f, u), y = lerp(capeEdge(u), .506f, v);
+    return pyOn(r, n, a, y, .003f + lift * (1 + 1.6f * powf(1 - v, 3)) + .0030f * sinf(a * 9) * (1 - v));
+  };
+  pySlab(m, xf, 20, 5, M_CLOTH, c, .0085f, cape);
+  for (float inset : {.05f, .11f}) pyThread(m, xf, .50f, thread, [&](float t) { return cape(lerp(.03f, .97f, t), inset, .0095f); });
+  pyThread(m, xf, .24f, thread, [&](float t) { return pyOn(r, n, 1.5f * PI + .035f, lerp(.095f, .275f, t), .004f); });
+  for (float s : {-1.f, 1.f}) {
+    auto lapel = [&](float u, float v, float lift) {
+      float y = lerp(.205f, .500f, v), a0 = PI / 2 - s * lerp(.02f, .30f, v), wide = lerp(.02f, .56f, powf(v, .8f)) * (v > .82f ? 1.12f : 1);
+      return pyOn(r, n, a0 - s * wide * (s > 0 ? 1 - u : u), y, .004f + lift + .006f * sinf(PI * u));
+    };
+    pySlab(m, xf, 5, 8, M_CLOTH, shade(c, 1.04f), .008f, [&](float u, float v, float lift) { return lapel(u, v, lift); });
+    pyThread(m, xf, .30f, thread, [&](float t) { return lapel(s > 0 ? .14f : .86f, lerp(.05f, .95f, t), .010f); });
+    for (float y : {.115f, .175f, .235f}) {
+      float a = PI / 2 - s * lerp(.34f, .42f, (y - .1f) / .15f);
+      v3 p = pyOn(r, n, a, y, .006f);
+      pyButton(m, xf, p, norm(v3{p.x * .6f, 0, p.z}), .0115f);
+    }
+    auto strap = [&](float u, float v, float lift) {
+      float x = lerp(.098f, .196f, u), z = lerp(-.024f, .024f, v) * (u > .92f ? .8f : 1);
+      return v3{s * x, .518f - .84f * (x - .098f) + 2.4f * (x - .098f) * (x - .098f) - 5 * z * z + lift, z + .004f};
+    };
+    pySlab(m, xf, 6, 3, M_CLOTH, shade(c, .96f), .010f, [&](float u, float v, float lift) { return strap(u, s > 0 ? 1 - v : v, lift); });
+    pyButton(m, xf, strap(.16f, .5f, .012f), {0, 1, 0}, .008f);
+  }
+  auto collar = [&](float u, float v, float lift) {
+    float a = lerp(PI / 2 + .62f, PI / 2 + 2 * PI - .62f, u), back = .5f - .5f * cosf(2 * PI * u), y = lerp(.488f, lerp(.540f, .574f, back), v), out = lerp(.098f, .117f + .010f * back, v) + lift + .003f * sinf(a * 5) * v;
+    return v3{out * cosf(a) * 1.03f, y, .008f - out * sinf(a)};
+  };
+  pySlab(m, xf, 20, 3, M_CLOTH, shade(c, .97f), .010f, collar);
+  pySlab(m, xf, 18, 2, M_CLOTH, shade(c, .72f), .0f, [&](float u, float v, float) { return collar(1 - u, v, -.001f); });
+  for (float inset : {.80f, .16f}) pyThread(m, xf, .50f, thread, [&](float t) { return collar(lerp(.03f, .97f, t), inset, .0112f); });
+  auto belt = [&](float y, float lift) { return [=](float u, float v, float thick) { return pyOn(r, n, PI / 2 + 2 * PI * u, y + .046f * (v - .5f), lift + thick); }; };
+  pySlab(m, xf, 32, 1, M_CLOTH, shade(c, .90f), .007f, belt(.058f, .013f));
+  auto half = [&](float u, float v, float lift) {
+    float point = std::max(0.f, fabsf(2 * u - 1) - .88f) / .12f;
+    return pyOn(r, n, lerp(PI + .42f, 2 * PI - .42f, u), .060f + .058f * (v - .5f) * (1 - .55f * point), .019f + lift);
+  };
+  pySlab(m, xf, 16, 3, M_CLOTH, shade(c, 1.05f), .009f, half);
+  for (float v : {.14f, .86f}) pyThread(m, xf, .30f, thread, [&](float t) { return half(lerp(.07f, .93f, t), v, .010f); });
+  for (float u : {.24f, .76f}) {
+    v3 p = half(u, .5f, .009f);
+    pyButton(m, xf, p, norm(v3{p.x * .5f, 0, p.z}), .0135f);
+  }
+  v3 buckle = pyOn(r, n, PI / 2, .058f, .024f);
+  for (float s : {-1.f, 1.f}) {
+    pyRod(m, xf, buckle + v3{s * .024f, -.027f, 0}, buckle + v3{s * .024f, .027f, 0}, .0036f, .0036f, 5, M_CHROME, rgb(150, 104, 52));
+    pyRod(m, xf, buckle + v3{-.024f, s * .027f, 0}, buckle + v3{.024f, s * .027f, 0}, .0036f, .0036f, 5, M_CHROME, rgb(150, 104, 52));
+  }
+}
+
+enum PyGarb : uint16_t { GB_SKIRT = 1, GB_LONG = 2, GB_SUIT = 4, GB_DUNGAREES = 8, GB_VEST = 16, GB_FAN = 32, GB_APRON = 64 };
+enum PyHold : uint8_t { HO_NONE, HO_COFFEE, HO_PHONE, HO_BOOK, HO_BREAD, HO_BAG, HO_CASE, HO_CANE, HO_BALLOON };
+struct PyShape { float wide, tall, old, belly, head, limp, bounce; };
+struct PyCast { uint8_t head, skin, hair, top, topCol, legs, legsCol, shoes, shoesCol, hat, hatCol, eyewear, bag, bagCol, slender; uint16_t garb; uint8_t hold; PyShape shape; };
+static const int pyCastN = 32;
+static const PyCast pyCasts[pyCastN] = {
+  {0, 1, 7, TOP_DENIM, 1, LEGS_CHINOS, 1, SHOES_BOOT, 8, HAT_NONE, 0, 1, BAG_NONE, 0, 0, GB_SUIT, HO_CASE, {.92f, 1.08f, .15f, 0, 1.04f, 0, 0}},
+  {1, 1, 6, TOP_RAIN, 9, LEGS_LEGGINGS, 0, SHOES_BOOT, 10, HAT_NONE, 10, 0, BAG_MESSENGER, 8, 1, 0, HO_COFFEE, {.95f, 1.02f, 0, 0, 1.08f, 0, .3f}},
+  {2, 2, 7, TOP_SHIRT, 6, LEGS_CHINOS, 7, SHOES_BOOT, 0, HAT_CAP, 4, 0, BAG_NONE, 0, 0, GB_DUNGAREES, HO_NONE, {1.20f, .92f, 0, .085f, 1.08f, .5f, 0}},
+  {3, 5, 0, TOP_KNIT, 9, LEGS_JEANS, 5, SHOES_SNEAKER, 2, HAT_NONE, 0, 2, BAG_TOTE, 7, 1, GB_SKIRT, HO_BOOK, {.96f, 1.0f, 0, 0, 1.07f, 0, .4f}},
+  {4, 0, 8, TOP_RAIN, 4, LEGS_CHINOS, 0, SHOES_BOOT, 8, HAT_BUCKET, 4, 2, BAG_NONE, 0, 0, GB_LONG, HO_CANE, {.88f, 1.03f, .75f, 0, 1.06f, .8f, 0}},
+  {5, 7, 0, TOP_PUFFER, 10, LEGS_JOGGERS, 0, SHOES_HIGHTOP, 2, HAT_HEADPHONES, 9, 0, BAG_NONE, 0, 0, 0, HO_NONE, {1.12f, 1.05f, 0, 0, 1.0f, 0, 1.0f}},
+  {6, 6, 0, TOP_DENIM, 6, LEGS_CARGO, 4, SHOES_BOOT, 9, HAT_NONE, 9, 0, BAG_BACKPACK, 8, 1, 0, HO_PHONE, {1.0f, .98f, 0, 0, 1.04f, 0, .5f}},
+  {7, 1, 8, TOP_RAIN, 11, LEGS_LEGGINGS, 1, SHOES_BOOT, 0, HAT_NONE, 10, 2, BAG_NONE, 0, 1, GB_SKIRT, HO_BAG, {1.14f, .88f, .55f, .045f, 1.10f, .5f, 0}},
+  {8, 2, 2, TOP_HOODIE, 3, LEGS_JEANS, 5, SHOES_SKATE, 0, HAT_NONE, 0, 0, BAG_BACKPACK, 0, 0, 0, HO_NONE, {1.0f, 1.03f, 0, 0, 1.03f, 0, .6f}},
+  {9, 2, 4, TOP_PUFFER, 8, LEGS_JEANS, 5, SHOES_RUNNER, 9, HAT_BEANIE, 9, 0, BAG_BACKPACK, 6, 0, 0, HO_BALLOON, {.80f, .72f, 0, 0, 1.22f, 0, 1.2f}},
+  {10, 2, 9, TOP_DENIM, 0, LEGS_JEANS, 0, SHOES_BOOT, 10, HAT_NONE, 0, 0, BAG_FANNY, 0, 1, 0, HO_NONE, {.92f, 1.05f, 0, 0, 1.04f, 0, .4f}},
+  {11, 3, 8, TOP_KNIT, 10, LEGS_CHINOS, 7, SHOES_BOOT, 8, HAT_NONE, 0, 1, BAG_NONE, 0, 0, 0, HO_CANE, {1.02f, .93f, .9f, .040f, 1.08f, 1.0f, 0}},
+  {12, 2, 0, TOP_RAIN, 7, LEGS_CHINOS, 0, SHOES_SNEAKER, 2, HAT_NONE, 3, 2, BAG_TOTE, 2, 1, GB_LONG, HO_PHONE, {.93f, .97f, 0, 0, 1.06f, 0, .2f}},
+  {13, 6, 0, TOP_SHIRT, 9, LEGS_CHINOS, 4, SHOES_SNEAKER, 2, HAT_HEADBAND, 8, 3, BAG_MESSENGER, 4, 0, 0, HO_NONE, {.95f, 1.08f, 0, 0, 1.02f, 0, .8f}},
+  {14, 3, 1, TOP_RAIN, 3, LEGS_CHINOS, 0, SHOES_SNEAKER, 2, HAT_NONE, 5, 0, BAG_TOTE, 9, 1, GB_LONG, HO_COFFEE, {.97f, .98f, 0, 0, 1.05f, 0, .2f}},
+  {15, 4, 0, TOP_KNIT, 4, LEGS_JEANS, 5, SHOES_BOOT, 8, HAT_NONE, 0, 1, BAG_NONE, 0, 0, GB_APRON, HO_BREAD, {1.14f, .97f, 0, .060f, 1.05f, 0, .1f}},
+  {2, 1, 2, TOP_HOODIE, 1, LEGS_CARGO, 1, SHOES_BOOT, 0, HAT_HELMET, 9, 0, BAG_NONE, 0, 0, GB_VEST, HO_NONE, {1.16f, .98f, 0, .055f, 1.03f, 0, 0}},
+  {8, 3, 0, TOP_DENIM, 5, LEGS_CHINOS, 5, SHOES_BOOT, 0, HAT_NONE, 0, 0, BAG_NONE, 0, 0, GB_SUIT, HO_PHONE, {1.02f, 1.04f, 0, 0, 1.02f, 0, .1f}},
+  {1, 3, 1, TOP_DENIM, 10, LEGS_LEGGINGS, 0, SHOES_BOOT, 0, HAT_NONE, 0, 1, BAG_MESSENGER, 0, 1, GB_SUIT | GB_SKIRT, HO_CASE, {.93f, 1.0f, 0, 0, 1.06f, 0, .1f}},
+  {0, 2, 1, TOP_PUFFER, 4, LEGS_JEANS, 5, SHOES_RUNNER, 1, HAT_BEANIE, 10, 0, BAG_NONE, 0, 0, GB_FAN, HO_NONE, {1.10f, 1.0f, 0, .040f, 1.04f, 0, .4f}},
+  {12, 0, 5, TOP_HOODIE, 11, LEGS_LEGGINGS, 0, SHOES_RUNNER, 9, HAT_HEADPHONES, 2, 0, BAG_FANNY, 9, 1, 0, HO_NONE, {.90f, 1.03f, 0, 0, 1.05f, 0, .9f}},
+  {4, 1, 3, TOP_SHIRT, 2, LEGS_CHINOS, 1, SHOES_BOOT, 8, HAT_NONE, 0, 2, BAG_MESSENGER, 8, 0, 0, HO_BOOK, {.84f, 1.10f, .25f, 0, 1.03f, 0, 0}},
+  {6, 7, 0, TOP_RAIN, 8, LEGS_CHINOS, 9, SHOES_HIGHTOP, 9, HAT_NONE, 9, 2, BAG_TOTE, 9, 1, GB_SKIRT, HO_NONE, {1.10f, .97f, 0, .020f, 1.03f, 0, .5f}},
+  {9, 6, 0, TOP_HOODIE, 9, LEGS_JOGGERS, 1, SHOES_SNEAKER, 8, HAT_NONE, 0, 2, BAG_BACKPACK, 8, 1, 0, HO_NONE, {.84f, .80f, 0, 0, 1.18f, 0, 1.4f}},
+  {3, 1, 4, TOP_RAIN, 5, LEGS_JEANS, 6, SHOES_BOOT, 8, HAT_BEANIE, 8, 0, BAG_TOTE, 2, 1, 0, HO_BAG, {1.02f, .99f, 0, .012f, 1.05f, 0, .2f}},
+  {5, 4, 2, TOP_SHIRT, 10, LEGS_JEANS, 5, SHOES_BOOT, 8, HAT_BEANIE, 0, 0, BAG_NONE, 0, 0, GB_DUNGAREES, HO_COFFEE, {1.08f, 1.0f, 0, .020f, 1.02f, 0, .3f}},
+  {10, 6, 0, TOP_RAIN, 0, LEGS_LEGGINGS, 0, SHOES_BOOT, 0, HAT_NONE, 2, 3, BAG_FANNY, 0, 1, 0, HO_NONE, {.90f, 1.08f, 0, 0, 1.02f, 0, .2f}},
+  {7, 5, 7, TOP_KNIT, 5, LEGS_CHINOS, 10, SHOES_SNEAKER, 1, HAT_NONE, 0, 1, BAG_TOTE, 10, 1, GB_SKIRT, HO_NONE, {1.12f, .90f, .4f, .050f, 1.08f, .3f, 0}},
+  {13, 7, 0, TOP_HOODIE, 2, LEGS_CARGO, 4, SHOES_HIGHTOP, 9, HAT_CAP, 9, 0, BAG_NONE, 0, 0, 0, HO_PHONE, {1.0f, 1.0f, 0, 0, 1.04f, 0, 1.1f}},
+  {11, 1, 7, TOP_RAIN, 7, LEGS_CHINOS, 4, SHOES_BOOT, 8, HAT_BUCKET, 7, 1, BAG_NONE, 0, 0, 0, HO_BREAD, {1.10f, .92f, .5f, .060f, 1.07f, .3f, 0}},
+  {14, 5, 0, TOP_DENIM, 5, LEGS_JEANS, 0, SHOES_SNEAKER, 2, HAT_NONE, 11, 2, BAG_BACKPACK, 5, 1, 0, HO_NONE, {.95f, .95f, 0, 0, 1.07f, 0, .5f}},
+  {15, 2, 6, TOP_KNIT, 7, LEGS_JEANS, 1, SHOES_BOOT, 8, HAT_NONE, 0, 0, BAG_MESSENGER, 4, 0, 0, HO_COFFEE, {1.06f, 1.06f, 0, .015f, 1.02f, 0, .3f}}};
+
+static void pyBrick(Mesh& m, const m4& xf, v3 c, v3 h, uint8_t mat, uint32_t tint) {
+  auto P = [&](float x, float y, float z) { return mulP(xf, c + v3{h.x * x, h.y * y, h.z * z}); };
+  m.quad(P(1, -1, -1), P(-1, -1, -1), P(-1, 1, -1), P(1, 1, -1), mat, tint, {0, 0}, {h.x * 2, h.y * 2});
+  m.quad(P(-1, -1, 1), P(1, -1, 1), P(1, 1, 1), P(-1, 1, 1), mat, tint, {0, 0}, {h.x * 2, h.y * 2});
+  m.quad(P(1, -1, 1), P(1, -1, -1), P(1, 1, -1), P(1, 1, 1), mat, tint, {0, 0}, {h.z * 2, h.y * 2});
+  m.quad(P(-1, -1, -1), P(-1, -1, 1), P(-1, 1, 1), P(-1, 1, -1), mat, tint, {0, 0}, {h.z * 2, h.y * 2});
+  m.quad(P(1, 1, -1), P(-1, 1, -1), P(-1, 1, 1), P(1, 1, 1), mat, tint, {0, 0}, {h.x * 2, h.z * 2});
+  m.quad(P(1, -1, 1), P(-1, -1, 1), P(-1, -1, -1), P(1, -1, -1), mat, tint, {0, 0}, {h.x * 2, h.z * 2});
+}
+
+// things in the right fist; the hand points along -y, and -z is up when the forearm points forward
+static void pyHeld(Mesh& m, const m4& xf, int hold, int seg) {
+  const v3 g{-.034f, -.104f, 0};
+  uint32_t kraft = rgb(196, 158, 108), crust = rgb(206, 142, 70);
+  switch (hold) {
+    case HO_COFFEE: pyRod(m, xf, g + v3{0, 0, .040f}, g + v3{0, 0, -.066f}, .027f, .036f, seg, M_FLAT, rgb(238, 232, 220)); pyRod(m, xf, g + v3{0, 0, .012f}, g + v3{0, 0, -.030f}, .0325f, .0355f, seg, M_FLAT, rgb(132, 86, 52)); pyRod(m, xf, g + v3{0, 0, -.064f}, g + v3{0, 0, -.076f}, .0385f, .034f, seg, M_FLAT, rgb(46, 36, 32)); return;
+    case HO_PHONE: pyBrick(m, xf * translate(g) * rotX(-.5f), {0, -.010f, -.045f}, {.036f, .005f, .074f}, M_FLAT, rgb(26, 28, 32)); pyBrick(m, xf * translate(g) * rotX(-.5f), {0, -.0035f, -.045f}, {.032f, .0015f, .068f}, M_FLAT, rgb(150, 190, 214)); return;
+    case HO_BOOK: for (float q : {-1.f, 1.f}) { m4 at = xf * translate(g + v3{0, -.020f, -.030f}) * rotX(-.95f) * rotZ(q * .24f); pyBrick(m, at, {q * .062f, 0, -.012f}, {.062f, .010f, .092f}, M_FLAT, rgb(238, 230, 208)); pyBrick(m, at, {q * .064f, -.012f, -.012f}, {.066f, .003f, .097f}, M_CLOTH, rgb(150, 44, 40)); } return;
+    case HO_BREAD: pyRod(m, xf, g + v3{0, 0, .13f}, g + v3{0, 0, -.12f}, .036f, .056f, seg, M_FLAT, kraft, .7f); for (float q : {-1.f, 1.f}) pyRod(m, xf, g + v3{q * .020f, 0, -.09f}, g + v3{q * .034f, .012f * q, -.31f}, .026f, .019f, seg, M_FLAT, q > 0 ? crust : shade(crust, .86f)); return;
+    case HO_BAG: pyBrick(m, xf, {g.x, -.300f, 0}, {.052f, .118f, .098f}, M_FLAT, kraft); pyBrick(m, xf, {g.x - .053f, -.300f, 0}, {.0015f, .040f, .045f}, M_FLAT, rgb(160, 60, 44)); for (float q : {-1.f, 1.f}) pyRod(m, xf, {g.x, -.185f, q * .055f}, {g.x, -.100f, q * .030f}, .0042f, .0042f, 3, M_CLOTH, rgb(120, 84, 52)); pyRod(m, xf, {g.x + .012f, -.20f, .03f}, {g.x, -.09f, .10f}, .024f, .017f, seg, M_FLAT, crust); return;
+    case HO_CASE: pyBrick(m, xf, {g.x, -.262f, 0}, {.040f, .118f, .182f}, M_CLOTH, rgb(104, 60, 36)); pyBrick(m, xf, {g.x, -.196f, 0}, {.0425f, .010f, .184f}, M_CLOTH, rgb(76, 42, 27)); for (float q : {-1.f, 1.f}) pyRod(m, xf, {g.x, -.150f, q * .062f}, {g.x, -.104f, q * .042f}, .007f, .007f, 4, M_CLOTH, rgb(70, 40, 26)), pyBrick(m, xf, {g.x, -.205f, q * .10f}, {.0445f, .013f, .012f}, M_CHROME, rgb(214, 176, 96)); return;
+    case HO_CANE: pyRod(m, xf, g, {g.x, -.862f, -.02f}, .0105f, .0085f, 5, M_WOOD, rgb(112, 66, 36)); pyRod(m, xf, g + v3{0, .004f, .030f}, g + v3{0, .010f, -.066f}, .013f, .011f, 5, M_WOOD, rgb(132, 80, 44)); pyRod(m, xf, {g.x, -.835f, -.019f}, {g.x, -.872f, -.02f}, .0125f, .0125f, 5, M_RUBBER, rgb(34, 32, 32)); return;
+    case HO_BALLOON: pyRod(m, xf, g, {.075f, 1.06f, .02f}, .0022f, .0022f, 3, M_FLAT, rgb(240, 236, 226)); pyBall(m, xf, {.075f, 1.24f, .02f}, {.145f, .180f, .145f}, seg + 5, M_CARPAINT, rgb(206, 52, 42)); return;
+    default: return;
+  }
+}
+
+static float pyChest(const PyDress& d, float angle, float y, v3 p);
+static void pyGarment(Mesh& m, const m4& xf, const PyDress& d, const PyRing* r) {
+  uint32_t legs = d.colour(LS_LEGSCOL), top = d.colour(LS_TOPCOL), accent = d.colour(LS_HATCOL);
+  auto belly = [&](float a, float y) { return d.belly * pyBump(0, y, 0, .10f, 1, .15f) * sqrtf(std::max(0.f, sinf(a))) + pyChest(d, a, y, pyOn(r, 12, a, y, 0)); };
+  auto patch = [&](int cols, int rows, uint32_t c, float thick, float half, float y0, float y1, float out, uint8_t mat = M_CLOTH) { pySlab(m, xf, cols, rows, mat, c, thick, [&](float u, float v, float lift) { return pyOn(r, 12, PI / 2 + lerp(-half, half, u), lerp(y0, y1, v), out + lift + belly(PI / 2 + lerp(-half, half, u), lerp(y0, y1, v))); }); };
+  if ((d.garb & GB_SUIT) && d.pick(LS_TOP) == TOP_DENIM) {
+    pySlab(m, xf, 2, 3, M_CLOTH, rgb(236, 232, 222), .003f, [&](float u, float v, float lift) { return pyOn(r, 12, PI / 2 + lerp(-.42f, .42f, u) * (.10f + .90f * v), lerp(.19f, .51f, v), .009f + lift); });
+    if (!d.slender()) pySlab(m, xf, 1, 3, M_CLOTH, accent == rgb(38, 40, 46) ? rgb(150, 44, 44) : accent, .005f, [&](float u, float v, float lift) { return pyOn(r, 12, PI / 2 + lerp(-.13f, .13f, u) * (1 - .55f * v), lerp(.17f, .515f, v), .014f + lift); });
+    for (float s : {-1.f, 1.f}) pySlab(m, xf, 1, 3, M_CLOTH, shade(top, 1.16f), .007f, [&](float u, float v, float lift) { return pyOn(r, 12, PI / 2 - s * lerp(.02f, .36f, v) - s * lerp(.03f, .40f, sinf(PI * (.15f + .6f * v))) * (s > 0 ? 1 - u : u), lerp(.17f, .52f, v), .013f + lift); });
+    for (float y : {.145f, .075f}) pyBall(m, xf, pyOn(r, 12, PI / 2 + .05f, y, .008f), {.010f, .010f, .006f}, 5, M_FLAT, rgb(44, 32, 26));
+  }
+  if (d.garb & GB_DUNGAREES) {
+    patch(6, 3, legs, .007f, .62f, .045f, .335f, .006f);
+    patch(3, 1, shade(legs, .82f), .006f, .26f, .20f, .30f, .014f);
+    pySlab(m, xf, 12, 1, M_CLOTH, legs, .006f, [&](float u, float v, float lift) { float a = PI / 2 + 2 * PI * u, y = lerp(-.10f, .075f, v); return pyOn(r, 12, a, y, .006f + lift + belly(a, y)); });
+    for (float s : {-1.f, 1.f}) {
+      const v3 strap[] = {{s * .078f, .325f, -.140f}, {s * .086f, .44f, -.122f}, {s * .092f, .512f, -.050f}, {s * .088f, .518f, .020f}, {s * .070f, .44f, .112f}, {s * .034f, .24f, .126f}, {s * .03f, .07f, .125f}};
+      const float w[] = {.020f, .020f, .020f, .020f, .020f, .020f, .020f};
+      pySweep(m, xf, strap, w, 7, 4, M_CLOTH, shade(legs, .92f), .28f);
+      pyBall(m, xf, {s * .078f, .322f, -.152f}, {.012f, .012f, .006f}, 6, M_CHROME, rgb(206, 170, 96));
+    }
+  }
+  if (d.garb & GB_VEST) {
+    pySlab(m, xf, 14, 3, M_CLOTH, rgb(238, 112, 28), .008f, [&](float u, float v, float lift) { float a = PI / 2 + .05f + (2 * PI - .1f) * u, y = lerp(-.07f, .47f, v); return pyOn(r, 12, a, y, .016f + lift + belly(a, y)); });
+    for (float y : {.06f, .20f}) pySlab(m, xf, 14, 1, M_CHROME, rgb(214, 220, 214), .004f, [&](float u, float v, float lift) { float a = PI / 2 + .05f + (2 * PI - .1f) * u; return pyOn(r, 12, a, y + .045f * v, .024f + lift + belly(a, y)); });
+  }
+  if (d.garb & GB_APRON) patch(6, 3, rgb(58, 74, 66), .006f, 1.05f, -.10f, .30f, .012f), patch(3, 1, rgb(44, 58, 52), .006f, .5f, .02f, .11f, .019f);
+  if (d.garb & GB_FAN) {
+    const PyRing wrap[] = {{.520f, .088f, .074f, .084f, 0, .004f}, {.545f, .115f, .102f, .108f, 0, .004f}, {.595f, .110f, .096f, .104f, 0, .005f}, {.612f, .072f, .064f, .070f, 0, .005f}};
+    pyLoft(m, xf, wrap, 4, 9, 16, M_CLOTH, 1, [&](float a, float, v3) { return PySurface{0, ((int)floorf(a * 8 / PI + 40) & 2) ? rgb(188, 36, 36) : rgb(236, 230, 220), 1}; });
+    for (float s : {-1.f, 1.f}) for (int i = 0; i < 6; i++) pySlab(m, xf, 1, 1, M_CLOTH, i & 1 ? rgb(236, 230, 220) : rgb(188, 36, 36), .010f, [&](float u, float v, float lift) { return v3{s * .062f + .030f - .060f * u, .54f - .055f * (i + 1 - v), -(.150f + .012f * sinf(i * .8f) + lift)}; });
+  }
 }
 
 static float pyWaist(const PyDress& d, float y) {
@@ -562,11 +1124,13 @@ static float pyChest(const PyDress& d, float angle, float y, v3 p) {
 
 static void pyTorso(Mesh& m, const m4& xf, const PyDress& d) {
   int top = d.pick(LS_TOP), seg = d.seg(34);
-  uint32_t c = d.colour(LS_TOPCOL), skin = d.colour(LS_SKIN);
+  bool suit = d.garb & GB_SUIT;
+  bool coat = top == TOP_RAIN && !d.lod;
+  uint32_t c = top == TOP_RAIN ? pyCoatTint(d) : d.colour(LS_TOPCOL), skin = d.colour(LS_SKIN);
   bool jacket = top == TOP_DENIM || top == TOP_RAIN || top == TOP_PUFFER;
   float ease = top == TOP_PUFFER ? .030f : top == TOP_RAIN ? .016f : top == TOP_HOODIE ? .013f : top == TOP_DENIM ? .011f : top == TOP_KNIT ? .009f : top == TOP_TANK ? .003f : .005f;
-  float hem = top == TOP_RAIN ? -.17f : top == TOP_SHIRT ? -.125f : top == TOP_DENIM ? -.055f : -.095f;
-  const PyRing base[] = {{hem - .004f, .160f, .102f, .110f}, {hem, .174f, .118f, .126f}, {-.02f, .172f, .117f, .122f}, {.07f, .157f, .113f, .101f}, {.17f, .158f, .115f, .100f}, {.27f, .170f, .121f, .112f}, {.36f, .180f, .117f, .117f}, {.425f, .180f, .098f, .107f}, {.468f, .158f, .080f, .092f}, {.505f, .112f, .064f, .079f}, {.532f, .073f, .057f, .068f, 0, .004f}, {.545f, .062f, .054f, .062f, 0, .006f}};
+  float hem = top == TOP_RAIN ? -.075f : top == TOP_SHIRT ? -.125f : top == TOP_DENIM ? -.055f : -.095f;
+  const PyRing base[] = {{hem - .004f, .165f, .112f, .116f}, {hem, .186f, .144f, .146f}, {-.02f, .179f, .130f, .132f}, {.07f, .157f, .113f, .101f}, {.17f, .158f, .115f, .100f}, {.27f, .170f, .121f, .112f}, {.36f, .180f, .117f, .117f}, {.425f, .180f, .098f, .107f}, {.468f, .158f, .080f, .092f}, {.505f, .112f, .064f, .079f}, {.532f, .073f, .057f, .068f, 0, .004f}, {.545f, .062f, .054f, .062f, 0, .006f}};
   PyRing r[12];
   for (int i = 0; i < 12; i++) {
     r[i] = base[i];
@@ -576,7 +1140,7 @@ static void pyTorso(Mesh& m, const m4& xf, const PyDress& d) {
     r[i].back = r[i].back * lerp(1, k, .7f) + e;
   }
   float seed = 5 + top * 1.7f, depth = top == TOP_PUFFER ? .002f : top == TOP_KNIT ? .004f : top == TOP_TANK ? .0025f : .0070f;
-  uint8_t mat = top == TOP_RAIN || top == TOP_PUFFER ? M_FLAT : M_CLOTH;
+  uint8_t mat = top == TOP_PUFFER ? M_FLAT : M_CLOTH;
   bool tank = top == TOP_TANK;
   if (tank) {
     PyRing body[12];
@@ -588,10 +1152,18 @@ static void pyTorso(Mesh& m, const m4& xf, const PyDress& d) {
       pySweep(m, xf, strap, w, 6, 6, M_CLOTH, c, .30f);
     }
   }
-  pyLoft(m, xf, r, tank ? 7 : 12, d.spacing(.0145f), seg, mat, .92f, [&](float a, float y, v3 p) {
+  if (d.crowd) depth *= 1.7f;
+  pyLoft(m, xf, r, tank ? 7 : 12, d.spacing(d.lod ? .0100f : .0145f), d.lod ? 14 : seg, mat, .92f, [&](float a, float y, v3 p) {
     PySurface s = pyClothAt({c, depth, .02f, .43f, seed}, a, y);
     float front = sinf(a) > 0 ? 1.f : 0, ax = fabsf(p.x);
-    s.lift = s.lift * smoothstep(.54f, .46f, y) + pyChest(d, a, y, p) * (jacket ? .6f : 1);
+    if (coat) {
+      float pull = pyCrush(a, y, .125f, .085f) + .8f * pyBump(fabsf(cosf(a)), 0, 1, 0, .45f, 1) * pyCrush(a + 1, y, .33f, .07f);
+      s.lift = .45f * s.lift + .0085f * pull;
+      s.ao = clampf(.90f + .42f * pull, .45f, 1);
+      s.tint = shade(c, .97f + .10f * pull + .05f * pyVn(p.x * 40 + 30, y * 40 + 30));
+      if (front > 0 && y > .215f && fabsf(a - PI / 2) < lerp(.03f, .36f, (y - .205f) / .295f)) s = {.0008f * cosf(a * 90), shade(rgb(206, 190, 158), .88f + .14f * cosf(a * 90)), .82f};
+    }
+    s.lift = s.lift * smoothstep(.54f, .46f, y) + pyChest(d, a, y, p) * (jacket ? .6f : 1) + d.belly * pyBump(0, y, 0, .10f, 1, .15f) * sqrtf(std::max(0.f, sinf(a)));
     if (top == TOP_PUFFER) {
       float bulge = fabsf(sinf((y + .1f) * PI / .062f));
       s.lift += .011f * sqrtf(bulge) * smoothstep(.52f, .44f, y) - .005f;
@@ -606,11 +1178,12 @@ static void pyTorso(Mesh& m, const m4& xf, const PyDress& d) {
       s.lift = -.004f;
       s.tint = shade(c, .82f + .10f * cosf(a * 48));
     }
-    if (top == TOP_DENIM) {
+    if (top == TOP_DENIM && !suit) {
       float seam = front * std::max(pyBump(ax, y, .095f - .14f * (.36f - y), y, .0035f, 1), pyBump(0, y, 0, .365f, 1, .0045f) * (ax > .012f)) + pyBump(0, y, 0, -.012f, 1, .004f);
       s.tint = pyMix(shade(s.tint, .92f + .14f * pyVn(p.x * 60 + 50, y * 60 + 50)), shade(c, .62f), std::min(.8f, seam));
     }
-    if (jacket || top == TOP_SHIRT) s.tint = shade(s.tint, 1 - front * .42f * pyBump(p.x, 0, .010f, 0, .0042f, 1));
+    if (coat && y < .045f) s.lift = -.030f;
+    if (jacket || top == TOP_SHIRT) s.tint = shade(s.tint, 1 - front * .42f * pyBump(p.x, 0, coat ? .030f : .010f, 0, .0042f, 1));
     if (y > .528f && (top == TOP_TEE || top == TOP_KNIT)) s.tint = shade(c, .86f);
     return s;
   });
@@ -620,9 +1193,31 @@ static void pyTorso(Mesh& m, const m4& xf, const PyDress& d) {
   for (int i = 0; i < 5; i++) throat[i] = {neck[i].y, neck[i].rx * slim, neck[i].front * slim, neck[i].back * slim, 0, neck[i].z};
   pyLoft(m, xf, throat, 5, d.spacing(.016f), d.seg(20), M_SKIN, 1, [&](float a, float y, v3 p) {
     float tendon = .003f * pyBump(fabsf(p.x), y, .020f + (y - .52f) * .26f, y, .007f, 1) * (sinf(a) > 0), apple = d.slender() ? 0 : .004f * pyBump(p.x, y, 0, .598f, .010f, .012f) * (sinf(a) > 0);
-    return PySurface{tendon + apple, shade(skin, .97f), lerp(1, .68f, smoothstep(.57f, .63f, y))};
+    float cord = (.0035f * pyBump(fabsf(p.x), 0, .019f, 0, .008f, 1) - .0025f * pyBump(p.x, 0, 0, 0, .008f, 1)) * (sinf(a) < 0);
+    return PySurface{tendon + apple + cord, shade(skin, .97f + 14 * (cord + tendon)), lerp(1, .68f, smoothstep(.57f, .63f, y))};
   });
-  if (top == TOP_HOODIE || top == TOP_RAIN) {
+  if (coat) pyCoatTrim(m, xf, d, r, 12);
+  auto swell = [&](float a, float y) { return d.lod ? d.belly * pyBump(0, y, 0, .10f, 1, .15f) * sqrtf(std::max(0.f, sinf(a))) + .7f * std::max(0.f, pyChest(d, a, y, pyOn(r, 12, a, y, 0))) : 0; };
+  if (d.lod && top == TOP_RAIN) {
+    pySlab(m, xf, 9, 1, M_CLOTH, shade(c, .94f), .012f, [&](float u, float v, float lift) {
+      float a = lerp(PI / 2 + .6f, PI / 2 + 2 * PI - .6f, u), out = lerp(.094f, .114f, v) + lift;
+      return v3{out * cosf(a), lerp(.49f, .555f, v), .008f - out * sinf(a)};
+    });
+    pySlab(m, xf, 10, 1, M_CLOTH, shade(c, .80f), .008f, [&](float u, float v, float lift) { float a = PI / 2 + 2 * PI * u, y = .058f + .046f * (v - .5f); return pyOn(r, 12, a, y, .014f + lift + swell(a, y)); });
+    pySlab(m, xf, 6, 1, M_CLOTH, shade(c, 1.05f), .010f, [&](float u, float v, float lift) { return pyOn(r, 12, lerp(PI - .2f, 2 * PI + .2f, u), lerp(.32f, .50f, v), .004f + lift); });
+    for (float s : {-1.f, 1.f}) {
+      pySlab(m, xf, 1, 2, M_CLOTH, shade(c, 1.08f), .009f, [&](float u, float v, float lift) { float a = PI / 2 - s * lerp(.02f, .25f, v) - s * lerp(.03f, .52f, v) * (s > 0 ? 1 - u : u), y = lerp(.21f, .50f, v); return pyOn(r, 12, a, y, .007f + lift + swell(a, y)); });
+      for (float y : {.17f}) pyBall(m, xf, pyOn(r, 12, PI / 2 - s * .36f, y, .008f), {.011f, .011f, .006f}, 5, M_FLAT, rgb(52, 36, 28));
+    }
+  }
+  if (d.lod && (top == TOP_RAIN || top == TOP_PUFFER) && d.look.v[LS_HATCOL] % 3 && !(d.garb & GB_FAN) && pyFaces[d.head].mane != MN_VEIL) {
+    uint32_t wool = shade(d.colour(LS_HATCOL), 1.05f);
+    const PyRing wrap[] = {{.525f, .085f, .070f, .080f, 0, .004f}, {.545f, .108f, .096f, .102f, 0, .004f}, {.590f, .104f, .090f, .098f, 0, .005f}, {.606f, .070f, .062f, .068f, 0, .005f}};
+    pyLoft(m, xf, wrap, 4, 9, 9, M_CLOTH, 1, [&](float a, float, v3) { return PySurface{0, shade(wool, .9f + .1f * cosf(a * 5)), 1}; });
+    pySlab(m, xf, 3, 4, M_CLOTH, shade(wool, .74f), .012f, [&](float u, float v, float lift) { float y = lerp(.27f, .53f, v); return pyOn(r, 12, PI / 2 + .02f + .30f * (u - .5f) * (1 + .5f * v) - .10f * v, y, .020f + .010f * sinf(PI * v) + .012f * v + .004f * sinf(u * 12) + lift + swell(PI / 2, y)); });
+  }
+  if (d.garb) pyGarment(m, xf, d, r);
+  if (top == TOP_HOODIE) {
     const PyRing hood[] = {{.375f, .040f, .010f, .030f, 0, .104f}, {.41f, .098f, .030f, .060f, 0, .088f}, {.46f, .122f, .058f, .082f, 0, .060f}, {.515f, .118f, .070f, .086f, 0, .036f}, {.558f, .101f, .068f, .080f, 0, .020f}, {.582f, .088f, .062f, .072f, 0, .014f}, {.578f, .074f, .052f, .060f, 0, .014f}, {.545f, .064f, .046f, .052f, 0, .012f}};
     pyLoft(m, xf, hood, 8, d.spacing(.014f), d.seg(28), mat, 1, [&](float a, float y, v3) { return pyClothAt({shade(c, .95f), .008f, .45f, .55f, 8}, a, y); });
   }
@@ -651,13 +1246,14 @@ static void pyTorso(Mesh& m, const m4& xf, const PyDress& d) {
     }
 }
 
-static void pyBag(Mesh& m, const m4& xf, const PyDress& d) {
+static void pyBag(Mesh& m, m4 xf, const PyDress& d) {
   uint32_t c = d.colour(LS_BAGCOL), strap = shade(c, .72f);
   int seg = d.seg(24);
   float fine = d.spacing(.022f);
   auto fabric = [&](float a, float y, v3) { return pyClothAt({c, .005f, .08f, .36f, 12}, a, y); };
   switch (d.pick(LS_BAG)) {
     case BAG_TOTE: {
+      if (d.pick(LS_TOP) == TOP_RAIN) xf = xf * translate({.045f, 0, 0});
       const PyRing body[] = {{-.260f, .012f, .150f, .150f, .232f, .02f}, {-.245f, .038f, .165f, .165f, .232f, .02f}, {-.08f, .036f, .168f, .168f, .228f, .02f}, {.06f, .022f, .166f, .166f, .222f, .02f}, {.062f, .008f, .150f, .150f, .222f, .02f}};
       pyLoft(m, xf, body, 5, fine, seg, M_CLOTH, .6f, fabric);
       for (float z : {-.065f, .085f}) {
@@ -685,13 +1281,46 @@ static void pyBag(Mesh& m, const m4& xf, const PyDress& d) {
       const v3 across[] = {{-.115f, .500f, .050f}, {-.128f, .508f, -.010f}, {-.085f, .42f, -.120f}, {.020f, .27f, -.150f}, {.125f, .11f, -.122f}, {.190f, .02f, .0f}, {.130f, .10f, .120f}, {.0f, .30f, .140f}, {-.095f, .45f, .115f}, {-.115f, .500f, .050f}};
       float w[10];
       std::fill(w, w + 10, fanny ? .013f : .017f);
-      pySweep(m, xf, across, w, 10, 6, M_CLOTH, strap, .22f);
+      bool coated = d.pick(LS_TOP) == TOP_RAIN && !d.lod;
+      v3 path[28];
+      float broad[28];
+      for (int i = 0; i < 28; i++) {
+        float t = i / 3.f, u = t - std::min(8, (int)t);
+        int k = std::min(8, (int)t);
+        v3 a = across[k ? k - 1 : 8], b = across[k], e = across[k + 1], f = across[k < 8 ? k + 2 : 1];
+        path[i] = (b * 2 + (e - a) * u + (a * 2 - b * 5 + e * 4 - f) * (u * u) + (b * 3 - a - e * 3 + f) * (u * u * u)) * .5f;
+        if (coated) path[i].x *= 1.13f, path[i].z *= 1.17f, path[i].y += .018f * smoothstep(.44f, .50f, path[i].y);
+        broad[i] = w[0] * (coated ? 1.15f : 1);
+      }
+      if (d.lod) pySweep(m, xf, across, w, 10, 6, M_CLOTH, strap, .22f);
+      else pySweep(m, xf, path, broad, 28, 6, M_FLAT, coated ? pyMix(strap, rgb(74, 40, 24), .55f) : strap, .22f);
       if (fanny) {
         const PyRing body[] = {{-.060f, .070f, .010f, .010f}, {-.050f, .108f, .034f, .020f}, {.0f, .122f, .044f, .022f}, {.045f, .108f, .034f, .020f}, {.055f, .070f, .010f, .010f}};
         pyLoft(m, xf * translate({.005f, .285f, -.162f}) * rotZ(.95f), body, 5, fine, seg, M_CLOTH, .8f, fabric);
       } else {
         const PyRing body[] = {{-.200f, .026f, .120f, .120f, .215f, .035f}, {-.185f, .046f, .142f, .142f, .215f, .035f}, {-.03f, .046f, .144f, .144f, .212f, .035f}, {.03f, .034f, .140f, .140f, .206f, .035f}, {.036f, .012f, .120f, .120f, .206f, .035f}};
-        pyLoft(m, xf, body, 5, fine, seg, M_CLOTH, .62f, fabric);
+        if (d.lod) { pyLoft(m, d.pick(LS_TOP) == TOP_RAIN ? xf * translate({.045f, 0, 0}) : xf, body, 5, fine, seg, M_CLOTH, .62f, fabric); return; }
+        uint32_t hide = pyMix(c, rgb(104, 52, 28), .62f), dark = shade(hide, .62f), thread = pyMix(hide, rgb(246, 222, 170), .60f);
+        m4 at = xf * translate({coated ? .040f : 0, 0, 0});
+        pyLoft(m, at, body, 5, .03f, 20, M_FLAT, .50f, [&](float a, float y, v3) { return PySurface{.002f * sinf(a * 3 + y * 40), shade(hide, .84f + .16f * pyVn(cosf(a) * 4 + 9, y * 30 + 9)), y < -.17f ? .6f : 1}; });
+        auto flap = [&](float u, float v, float lift) {
+          float z = .035f + .142f * (1 - 2 * u), y = v < .22f ? .050f - .006f * sinf(v / .22f * PI) : lerp(.048f, -.118f - .014f * sinf(PI * u), (v - .22f) / .78f), x = v < .22f ? lerp(.172f, .258f, v / .22f) : .2600f + .008f * sinf(PI * (v - .22f) / .78f);
+          return v3{x + (v < .22f ? 0 : lift), y + (v < .22f ? lift : 0), z};
+        };
+        pySlab(m, at, 12, 9, M_FLAT, hide, .0065f, [&](float u, float v, float lift) { return flap(u, 1 - v, lift); });
+        pyThread(m, at, .52f, thread, [&](float t) {
+          float u = t < .3f ? .05f : t > .7f ? .95f : lerp(.05f, .95f, (t - .3f) / .4f), v = t < .3f ? lerp(.26f, .94f, t / .3f) : t > .7f ? lerp(.94f, .26f, (t - .7f) / .3f) : .94f;
+          return flap(u, v, .0068f);
+        });
+        for (float z : {-.040f, .110f}) {
+          v3 band[5] = {{.262f, .046f, z}, {.274f, .0f, z}, {.277f, -.080f, z}, {.276f, -.150f, z}, {.268f, -.178f, z}};
+          const float wide[5] = {.0125f, .0125f, .0125f, .0125f, .009f};
+          pySweep(m, at, band, wide, 5, 6, M_FLAT, dark, .30f);
+          for (float q : {-1.f, 1.f}) {
+            pyRod(m, at, {.282f, -.118f + q * .013f, z - .017f}, {.282f, -.118f + q * .013f, z + .017f}, .0028f, .0028f, 5, M_CHROME, rgb(196, 146, 70));
+            pyRod(m, at, {.282f, -.131f, z + q * .017f}, {.282f, -.105f, z + q * .017f}, .0028f, .0028f, 5, M_CHROME, rgb(196, 146, 70));
+          }
+        }
       }
     }
   }
@@ -706,7 +1335,8 @@ static void pyPelvis(Mesh& m, const m4& xf, const PyDress& d) {
   float hips = d.slender() ? 1.05f : 1, e = std::min(.008f, pyLegEase(d.pick(LS_LEGS)));
   uint32_t c = d.colour(LS_LEGSCOL);
   const PyRing r[] = {{-.135f, .035f, .055f, .062f, 0, .004f}, {-.105f, .110f * hips, .092f, .108f, 0, .006f}, {-.060f, .150f * hips + e, .106f + e, .118f + e, 0, .004f}, {.0f, .148f * hips, .102f, .105f}, {.05f, .138f, .096f, .088f}, {.075f, .120f, .084f, .076f}};
-  pyLoft(m, xf, r, 6, d.spacing(.016f), d.seg(28), M_CLOTH, .95f, [&](float a, float y, v3) { return pyClothAt({c, .004f, -.10f, -.06f, 1}, a, y); });
+  bool under = d.pick(LS_TOP) == TOP_RAIN && !d.lod;
+  pyLoft(m, xf, r, 6, d.spacing(.016f), d.seg(28), M_CLOTH, .95f, [&](float a, float y, v3) { PySurface s = pyClothAt({c, .004f, -.10f, -.06f, 1}, a, y); if (under) s.lift -= .026f * smoothstep(-.12f, -.04f, y); return s; });
 }
 
 static void pyThigh(Mesh& m, const m4& xf, const PyDress& d, float side) {
@@ -717,7 +1347,7 @@ static void pyThigh(Mesh& m, const m4& xf, const PyDress& d, float side) {
   const PyRing bare[] = {{-.476f, .020f, .022f, .020f}, {-.462f, .043f, .046f, .042f}, {-.43f, .0535f, .056f, .053f}, {-.36f, .0545f, .056f, .058f}, {-.22f, .067f * k, .073f, .073f}, {-.08f, .0765f * k, .085f, .088f, -side * .003f}, {.0f, .068f * k, .078f, .092f, -side * .010f}, {.045f, .045f, .050f, .062f, -side * .016f}};
   if (shorts) pyLoft(m, xf, bare, 5, d.spacing(.03f), d.seg(18), M_SKIN, skin);
   PyRing r[8];
-  for (int i = 0; i < 8; i++) r[i] = {bare[i].y, bare[i].rx + e, bare[i].front + e, bare[i].back + e, bare[i].x};
+  for (int i = 0; i < 8; i++) { float q = i > 4 ? std::min(e, .005f) : e; r[i] = {bare[i].y, bare[i].rx + q, bare[i].front + q, bare[i].back + q, bare[i].x}; }
   if (shorts) {
     r[0] = {-.300f, .062f, .066f, .068f};
     r[1] = {-.306f, .080f, .086f, .086f};
@@ -725,15 +1355,19 @@ static void pyThigh(Mesh& m, const m4& xf, const PyDress& d, float side) {
     r[3] = {-.24f, .082f, .088f, .088f};
     r[4] = {-.16f, .084f, .091f, .092f};
   }
-  float depth = legs == LEGS_LEGGINGS ? .0008f : .0075f;
+  bool coated = d.pick(LS_TOP) == TOP_RAIN;
+  if (coated) for (int i = 3; i < 8; i++) r[i].front *= .84f, r[i].rx *= .94f;
+  float depth = legs == LEGS_LEGGINGS || coated ? .0008f : .0075f;
   pyLoft(m, xf, r, 8, d.spacing(.017f), d.seg(24), M_CLOTH, 1, [&](float a, float y, v3 p) {
     PySurface s = pyClothAt({c, depth, -.02f, shorts ? -.12f : -.43f, 20 + side, legs == LEGS_JEANS ? .30f : 0}, a, y);
+    s.lift *= smoothstep(-.06f, -.20f, y);
     float seam = legs == LEGS_JEANS || legs == LEGS_CHINOS ? pyBump(side * cosf(a), 0, 1, 0, .05f, 1) : 0;
+    if (!d.lod && legs != LEGS_LEGGINGS && legs != LEGS_SHORTS) { float q = pyCrush(a, y, -.42f, .07f); s.lift += .0065f * q; s.ao = clampf(s.ao + .3f * q, .45f, 1); }
     s.tint = shade(s.tint, 1 - .20f * seam);
     if (legs == LEGS_JEANS) s.tint = shade(s.tint, .94f + .12f * pyVn(p.x * 160 + 50, y * 24 + 50));
     return s;
   });
-  if (legs == LEGS_CARGO) {
+  if (legs == LEGS_CARGO && !coated) {
     const PyRing pocket[] = {{-.345f, .010f, .046f, .046f, side * .078f}, {-.335f, .021f, .056f, .056f, side * .078f}, {-.22f, .021f, .058f, .058f, side * .084f}, {-.212f, .026f, .060f, .060f, side * .085f}, {-.185f, .023f, .058f, .058f, side * .087f}, {-.180f, .008f, .048f, .048f, side * .084f}};
     pyLoft(m, xf, pocket, 6, d.spacing(.04f), d.seg(16), M_CLOTH, shade(c, .92f), .6f);
   }
@@ -755,19 +1389,28 @@ static void pyShin(Mesh& m, const m4& xf, const PyDress& d, float side) {
   }
   bool cuffed = legs == LEGS_JOGGERS;
   float e = pyLegEase(legs), foot = cuffed ? .006f : .016f;
-  const PyRing r[] = {{-.392f, .036f, .040f, .042f, 0, .005f}, {-.404f, .040f + foot, .044f + foot, .050f + foot, 0, .003f}, {-.392f, .042f + foot, .046f + foot, .052f + foot, 0, .003f}, {-.34f, .044f + e, .048f + e, .053f + e, 0, .005f}, {-.22f, .049f + e, .049f + e, .064f + e, 0, .007f}, {-.10f, .052f + e, .051f + e, .064f + e, 0, .004f}, {.0f, .0535f + e, .0560f + e, .0540f + e}, {.034f, .041f + e, .044f + e, .041f + e}, {.050f, .016f, .018f, .016f}};
+  PyRing r[] = {{-.392f, .036f, .040f, .042f, 0, .005f}, {-.404f, .040f + foot, .044f + foot, .050f + foot, 0, .003f}, {-.392f, .042f + foot, .046f + foot, .052f + foot, 0, .003f}, {-.34f, .044f + e, .048f + e, .053f + e, 0, .005f}, {-.22f, .049f + e, .049f + e, .064f + e, 0, .007f}, {-.10f, .052f + e, .051f + e, .064f + e, 0, .004f}, {.0f, .0535f + e, .0560f + e, .0540f + e}, {.034f, .041f + e, .044f + e, .041f + e}, {.050f, .016f, .018f, .016f}};
+  if (legs == LEGS_CHINOS) {
+    const PyRing roll[] = {{-.352f, .044f + e, .047f + e, .052f + e, 0, .005f}, {-.360f, .058f + e, .062f + e, .066f + e, 0, .004f}, {-.338f, .061f + e, .065f + e, .069f + e, 0, .004f}, {-.312f, .060f + e, .064f + e, .069f + e, 0, .005f}, {-.306f, .046f + e, .048f + e, .056f + e, 0, .005f}};
+    pyLoft(m, xf, roll, 5, d.spacing(.02f), d.seg(24), M_CLOTH, pyMix(c, rgb(214, 200, 172), .34f));
+    const PyRing sock[] = {{-.440f, .034f, .038f, .040f, 0, .004f}, {-.385f, .036f, .039f, .043f, 0, .005f}, {-.330f, .040f, .042f, .049f, 0, .006f}};
+    pyLoft(m, xf, sock, 3, d.lod ? .06f : .012f, d.lod ? 5 : 9, M_CLOTH, 1, [&](float a, float y, v3) { return PySurface{0, (int)floorf((y + .5f) / .018f) & 1 ? rgb(44, 96, 104) : rgb(232, 222, 198), .85f}; });
+    r[0].y = -.340f, r[1].y = -.346f, r[2].y = -.330f, r[3].y = -.300f;
+  }
   pyLoft(m, xf, r, 9, d.spacing(.0155f), d.seg(24), M_CLOTH, 1, [&](float a, float y, v3) {
     PySurface s = pyClothAt({c, .0090f, -.345f, -.005f, 30 + side, legs == LEGS_JEANS ? .12f : 0}, a, y);
+    if (!d.lod) { float q = pyCrush(a, y, -.02f, .06f) + .8f * pyCrush(a + 1, y, -.30f, .055f), outer = pyBump(fabsf(cosf(a)), 0, 1, 0, .03f, 1); s.lift += .0065f * q; s.ao = clampf(s.ao + .3f * q, .45f, 1); s.tint = shade(s.tint, 1 - .22f * outer); }
     if (y < -.37f) s.tint = shade(s.tint, cuffed ? .84f + .1f * cosf(a * 26) : .9f);
     if (y < -.395f) s.lift = 0;
     return s;
   });
 }
 
-static void pyFoot(Mesh& m, const m4& xf, const PyDress& d, float side) {
+static void pyFoot(Mesh& m, const m4& base0, const PyDress& d, float side) {
+  m4 xf = base0 * scaleM({1.17f, 1, 1.07f});
   int kind = d.pick(LS_SHOES), seg = d.seg(26);
   uint32_t c = d.colour(LS_SHOESCOL), rubber = kind == SHOES_BOOT ? rgb(38, 33, 30) : kind == SHOES_SKATE ? rgb(196, 164, 122) : rgb(226, 222, 212);
-  float sole = kind == SHOES_RUNNER ? .034f : kind == SHOES_BOOT ? .030f : .024f, width = kind == SHOES_RUNNER ? .044f : .0425f, inner = -side * .005f;
+  float sole = kind == SHOES_RUNNER ? .040f : kind == SHOES_BOOT ? .037f : .031f, width = kind == SHOES_RUNNER ? .044f : .0425f, inner = -side * .005f;
   auto shaped = [&](float a, v3 p) {
     float waist = -.0055f * pyBump(p.z, 0, -.015f, 0, .035f, 1) * fabsf(cosf(a));
     return waist;
@@ -801,13 +1444,14 @@ static void pyFoot(Mesh& m, const m4& xf, const PyDress& d, float side) {
 }
 
 static float pySleeve(int top) {
-  static const float ease[8] = {.007f, .0085f, .006f, .009f, .012f, .007f, 0, .022f};
+  static const float ease[8] = {.007f, .0085f, .006f, .009f, .0145f, .007f, 0, .022f};
   return ease[top];
 }
 
 static void pyUpperArm(Mesh& m, const m4& xf, const PyDress& d, float side) {
   int top = d.pick(LS_TOP);
-  uint32_t c = d.colour(LS_TOPCOL), skin = d.colour(LS_SKIN);
+  bool coat = top == TOP_RAIN && !d.lod;
+  uint32_t c = top == TOP_RAIN ? pyCoatTint(d) : d.colour(LS_TOPCOL), skin = d.colour(LS_SKIN);
   float k = d.slender() ? .86f : 1.04f, e = pySleeve(top);
   const PyRing bare[] = {{-.322f, .018f, .020f, .018f}, {-.305f, .032f, .034f, .032f}, {-.27f, .0385f, .0395f, .0385f}, {-.18f, .0420f, .0470f, .0440f}, {-.10f, .0445f, .0480f, .0480f, side * .001f}, {-.03f, .0480f, .0540f, .0540f, side * .001f}, {.012f, .0400f, .0500f, .0510f, -side * .011f}, {.036f, .0210f, .0300f, .0310f, -side * .026f}, {.044f, .005f, .008f, .008f, -side * .032f}};
   PyRing r[9];
@@ -815,7 +1459,7 @@ static void pyUpperArm(Mesh& m, const m4& xf, const PyDress& d, float side) {
   if (top == TOP_TEE || top == TOP_TANK || top == TOP_SHIRT)
     pyLoft(m, xf, r, top == TOP_TANK ? 9 : 6, d.spacing(.020f), d.seg(18), M_SKIN, skin);
   if (top == TOP_TANK) return;
-  for (PyRing& q : r) q = {q.y, q.rx + e, q.front + e, q.back + e, q.x};
+  for (PyRing& q : r) { float flat = q.y > -.05f ? .88f : 1; q = {q.y, q.rx + e, (q.front + e) * flat, (q.back + e) * flat, q.x}; }
   if (top == TOP_TEE) {
     r[0] = {-.150f, .040f * k, .044f * k, .042f * k};
     r[1] = {-.158f, .058f * k, .064f * k, .062f * k};
@@ -823,23 +1467,30 @@ static void pyUpperArm(Mesh& m, const m4& xf, const PyDress& d, float side) {
     r[3] = {-.115f, .057f * k, .064f * k, .062f * k};
     r[4] = {-.075f, .056f * k, .063f * k, .062f * k};
   }
-  pyLoft(m, xf, r, 9, d.spacing(.0155f), d.seg(22), top == TOP_RAIN || top == TOP_PUFFER ? M_FLAT : M_CLOTH, 1, [&](float a, float y, v3) {
+  pyLoft(m, xf, r, 9, d.spacing(.0155f), d.seg(22), top == TOP_PUFFER ? M_FLAT : M_CLOTH, 1, [&](float a, float y, v3) {
     PySurface s = pyClothAt({c, top == TOP_PUFFER ? .002f : .0070f, top == TOP_TEE ? -.10f : -.27f, -.02f, 50 + side + top}, a, y);
     if (top == TOP_PUFFER) {
       float bulge = fabsf(sinf((y + .32f) * PI / .062f));
       s.lift += .010f * sqrtf(bulge) - .006f;
       s.ao *= .6f + .4f * bulge;
     }
+    if (coat) {
+      float crush = pyCrush(a, y, -.275f, .075f) + .55f * pyCrush(a + 2, y, -.07f, .05f), seam = pyBump(sinf(a), 0, -1, 0, .02f, 1);
+      s.lift = .35f * s.lift + .0095f * crush;
+      s.ao = clampf(.92f + .40f * crush, .45f, 1);
+      s.tint = shade(c, (.97f + .10f * crush) * (1 - .30f * seam));
+    }
     if (top == TOP_KNIT) s.tint = shade(s.tint, .92f + .12f * cosf(a * 18));
     if (top == TOP_TEE && y < -.145f) s.lift = 0, s.tint = shade(c, .88f);
-    s.lift *= smoothstep(.050f, .015f, y);
+    s.lift *= smoothstep(.030f, -.060f, y);
     return s;
   });
 }
 
 static void pyForearm(Mesh& m, const m4& xf, const PyDress& d, float side) {
   int top = d.pick(LS_TOP);
-  uint32_t c = d.colour(LS_TOPCOL), skin = d.colour(LS_SKIN);
+  bool coat = top == TOP_RAIN && !d.lod;
+  uint32_t c = top == TOP_RAIN ? pyCoatTint(d) : d.colour(LS_TOPCOL), skin = d.colour(LS_SKIN);
   float k = d.slender() ? .88f : 1.04f, e = pySleeve(top);
   bool bare = top == TOP_TEE || top == TOP_TANK || top == TOP_SHIRT;
   if (bare) {
@@ -856,8 +1507,8 @@ static void pyForearm(Mesh& m, const m4& xf, const PyDress& d, float side) {
     return;
   }
   float cuff = top == TOP_HOODIE || top == TOP_KNIT || top == TOP_PUFFER ? -.004f : .004f;
-  const PyRing r[] = {{-.252f, .024f, .030f, .030f}, {-.262f, .031f + cuff, .037f + cuff, .037f + cuff}, {-.222f, .032f + cuff, .038f + cuff, .038f + cuff}, {-.205f, .031f * k + e, .036f * k + e, .036f * k + e}, {-.14f, .033f * k + e, .038f * k + e, .037f * k + e}, {-.07f, .0385f * k + e, .0420f * k + e, .0405f * k + e}, {.0f, .0390f * k + e, .0400f * k + e, .0405f * k + e}, {.030f, .0270f * k + e, .0280f * k + e, .0290f * k + e}, {.046f, .012f, .013f, .013f}};
-  pyLoft(m, xf, r, 9, d.spacing(.0155f), d.seg(22), top == TOP_RAIN || top == TOP_PUFFER ? M_FLAT : M_CLOTH, 1, [&](float a, float y, v3) {
+  const PyRing r[] = {{-.252f, .024f, .030f, .030f}, {-.262f, .031f + cuff, .037f + cuff, .037f + cuff}, {-.222f, .032f + cuff, .038f + cuff, .038f + cuff}, {-.205f, .031f * k + e, .036f * k + e, .036f * k + e}, {-.14f, .033f * k + e, .038f * k + e, .037f * k + e}, {-.07f, .0385f * k + e, .0420f * k + e, .0405f * k + e}, {.0f, .0390f * k + e, .0400f * k + e, .0405f * k + e}, {.030f, .0340f * k + e, .0350f * k + e, .0360f * k + e}, {.050f, .020f, .021f, .021f}};
+  pyLoft(m, xf, r, 9, d.spacing(.0155f), d.seg(22), top == TOP_PUFFER ? M_FLAT : M_CLOTH, 1, [&](float a, float y, v3) {
     PySurface s = pyClothAt({c, top == TOP_PUFFER ? .002f : .0070f, -.18f, -.01f, 54 + side + top}, a, y);
     if (top == TOP_PUFFER && y > -.21f) {
       float bulge = fabsf(sinf((y + .21f) * PI / .062f));
@@ -865,17 +1516,32 @@ static void pyForearm(Mesh& m, const m4& xf, const PyDress& d, float side) {
       s.ao *= .6f + .4f * bulge;
     }
     if (top == TOP_KNIT) s.tint = shade(s.tint, .92f + .12f * cosf(a * 18));
+    if (coat) {
+      float crush = pyCrush(a, y, -.035f, .060f) + .7f * pyCrush(a + 1, y, -.165f, .035f), seam = pyBump(sinf(a), 0, -1, 0, .02f, 1);
+      s.lift = .35f * s.lift + .0090f * crush;
+      s.ao = clampf(.92f + .40f * crush, .45f, 1);
+      s.tint = shade(c, (.97f + .10f * crush) * (1 - .30f * seam));
+    }
     if (y < -.212f) s = {0, shade(c, .84f + (cuff < 0 ? .10f * cosf(a * 26) : 0)), 1};
     return s;
   });
+  if (!coat) return;
+  uint32_t thread = pyMix(c, rgb(250, 226, 170), .45f);
+  auto band = [&](float high, float low, float lift) { return [=](float u, float v, float thick) { float a = 2 * PI * u, y = lerp(low, high, v), o = lift + thick; return v3{(.0400f * k + o) * cosf(a), y, -(.0450f * k + o) * sinf(a)}; }; };
+  auto cuffed = band(-.203f, -.268f, .0035f), strap = band(-.172f, -.196f, .006f);
+  pySlab(m, xf, 16, 2, M_CLOTH, shade(c, 1.04f), .0075f, cuffed);
+  pySlab(m, xf, 16, 1, M_CLOTH, shade(c, .84f), .0060f, strap);
+  pyThread(m, xf, .22f, thread, [&](float t) { return cuffed(t, .80f, .0085f); });
+  v3 p = strap(side > 0 ? .06f : .44f, .5f, .007f);
+  pyButton(m, xf, p, norm(v3{p.x, 0, p.z}), .0085f);
 }
 
 static void pyHand(Mesh& m, const m4& xf, const PyDress& d, float side, bool grip) {
-  float k = d.slender() ? .92f : 1.03f, inward = -side;
+  float k = d.slender() ? 1.20f : 1.34f, inward = -side;
   uint32_t skin = d.colour(LS_SKIN), knuckle = pyMix(skin, rgb(190, 90, 74), .16f);
   const PyRing palm[] = {{-.100f, .0095f, .036f, .036f, 0, -.002f}, {-.088f, .0125f, .0405f, .0400f, 0, -.002f}, {-.060f, .0140f, .0415f, .0390f, 0, -.001f}, {-.030f, .0155f, .034f, .033f}, {.0f, .0180f, .0265f, .0265f}, {.022f, .0180f, .0255f, .0255f}};
   PyRing p[6];
-  for (int i = 0; i < 6; i++) p[i] = {palm[i].y * k, palm[i].rx * k, palm[i].front * k, palm[i].back * k, 0, palm[i].z * k};
+  for (int i = 0; i < 6; i++) { float w = i > 3 ? k * .84f : k; p[i] = {palm[i].y * k, palm[i].rx * w, palm[i].front * w, palm[i].back * w, 0, palm[i].z * k}; }
   pyLoft(m, xf, p, 6, d.spacing(.016f), d.seg(16), M_SKIN, .88f, [&](float a, float y, v3 q) {
     float pad = side * cosf(a) < 0 ? 1.f : 0, bone = (1 - pad) * powf(fabsf(sinf(q.z * 165)), 3) * smoothstep(-.02f, -.09f, y);
     return PySurface{.0035f * pad * pyBump(q.z, y, -.018f, -.035f, .015f, .03f) - .0010f * bone, pyMix(skin, knuckle, .5f * smoothstep(-.07f, -.095f, y)), 1};
@@ -903,17 +1569,64 @@ static void pyHand(Mesh& m, const m4& xf, const PyDress& d, float side, bool gri
   pySweep(m, xf, thumb, tr, 4, d.lod ? 3 : 6, M_SKIN, skin);
 }
 
+static void pyCoat(Mesh& m, const m4& xf, const PyDress& d) {
+  int half = d.lod ? 13 : 21, rows = d.garb & GB_LONG ? 5 : d.lod ? 3 : 6;
+  bool skirt = d.garb & GB_SKIRT && d.pick(LS_TOP) != TOP_RAIN;
+  uint32_t c = d.colour(skirt ? LS_LEGSCOL : LS_TOPCOL);
+  float reach = d.garb & GB_LONG ? -.560f : skirt ? -.390f : d.lod ? -.335f : -.375f;
+  float hips = d.slender() ? 1.03f : 1;
+  PyGrid g(2 * half + 3, rows + 1);
+  for (int j = 0; j <= rows; j++) {
+    float t = std::max(0.f, 1 - (float)j / (rows - 1)), tuck = j == rows ? .80f : 1, y = j == rows ? .070f : lerp(.040f, reach, t), open = skirt ? 0 : .06f + .48f * t * sqrtf(t), flare = powf(t, .8f);
+    for (int k = 0; k < 2 * half + 2; k++) {
+      bool inner = k > half;
+      float s = inner ? (float)(2 * half + 1 - k) / half : (float)k / half, a = PI / 2 + open + (2 * PI - 2 * open) * s, cs = cosf(a), sn = sinf(a), box = lerp(2.1f, 2.7f, flare), square = tuck * powf(powf(fabsf(cs), box) + powf(fabsf(sn), box), -1 / box);
+      cs *= square, sn *= square;
+      float fold = sinf(a * (skirt ? 9 : 6) + 1.2f * sinf(a * 2)) * (sinf(a) > 0 && !skirt ? .006f : .013f) * t, lift = fold - (inner ? d.lod ? .045f : .017f : 0), edge = std::min(s, 1 - s);
+      float wide = d.garb & GB_LONG ? .030f * flare : 0, rx = lerp(.180f * hips, .238f, flare) + lift + wide, rz = sn > 0 ? wide + lerp(.137f, d.lod ? .268f : .236f, flare) : lerp(.134f, .195f, flare);
+      uint32_t tint = inner ? shade(c, .52f) : shade(c, (t > .93f || edge < .02f ? .82f : 1.f) * (.95f + 4 * fold));
+      g.set(j, k, {rx * cs, y, -(rz + lift) * sn}, tint, inner ? .55f : .92f + 7 * fold);
+    }
+    int last = j * g.w + 2 * half + 2;
+    g.p[last] = g.p[j * g.w];
+    g.tint[last] = g.tint[j * g.w];
+    g.ao[last] = g.ao[j * g.w];
+  }
+  pyStitch(m, xf, g, M_CLOTH, true);
+  if (d.lod) return;
+  for (float s : {-1.f, 1.f}) pyRod(m, xf, {s * .150f, -.085f, -.128f}, {s * .206f, -.105f, -.040f}, .0125f, .0125f, 6, M_CLOTH, shade(c, .86f), .86f);
+}
+
+static uint32_t pyStripe(int i) { return i & 1 ? rgb(30, 78, 88) : rgb(222, 208, 176); }
+
+static void pyScarf(Mesh& m, const m4& xf) {
+  const int around = 48, tube = 6;
+  for (int wrap = 0; wrap < 2; wrap++) {
+    PyGrid ring(around + 1, tube + 1);
+    for (int j = 0; j <= tube; j++)
+      for (int k = 0; k <= around; k++) {
+        float a = 2 * PI * (k % around) / around, b = 2 * PI * (j % tube) / tube - PI / 2, rib = (k & 1) ? -.0022f : .0014f, puff = .0205f + .0035f * sinf(a * 3 + 1 + wrap * 2) + rib, low = -.016f * std::max(0.f, sinf(a));
+        float out = (wrap ? .074f : .081f) + puff * cosf(b), y = (wrap ? .588f : .555f) + low * (wrap ? .6f : 1) + .022f * sinf(b) + .007f * sinf(a * 2 + wrap);
+        ring.set(j, k, {out * cosf(a) * 1.04f, y, .008f - out * sinf(a) * 1.02f}, shade(pyStripe((k % around) / 4 + wrap), (k & 1) ? .74f : 1.05f), .50f + .50f * saturate(cosf(b) + .35f));
+      }
+    pyStitch(m, xf, ring, M_CLOTH, true);
+  }
+  pyBall(m, xf, {-.040f, .548f, -.088f}, {.030f, .034f, .024f}, 14, M_CLOTH, pyStripe(1));
+}
+
 enum PyPart { PP_TORSO, PP_HEAD, PP_THL, PP_THR, PP_SHL, PP_SHR, PP_FTL, PP_FTR, PP_UAL, PP_UAR, PP_FAL, PP_FAR, PP_PELVIS, PP_HDL, PP_HDR, PP_N };
 
 struct PyJ {
   m4 m[PP_N]{};
-  bool grip = false;
+  bool grip = false, held = false;
+  float wrist[2] = {}, gazeYaw = 0, gazePitch = 0;
+  float seat = 0, seatZ = -9;
 };
 
 static void pyPart(Mesh& m, const m4& xf, int part, const PyDress& d, bool grip) {
   float side = part >= PP_HDL ? (part == PP_HDR ? 1.f : -1.f) : (part & 1) ? 1.f : -1.f;
   switch (part) {
-    case PP_TORSO: pyTorso(m, xf, d); pyBag(m, xf, d); return;
+    case PP_TORSO: pyTorso(m, xf, d); pyBag(m, xf, d); if (d.pick(LS_TOP) == TOP_RAIN && !d.lod) pyScarf(m, xf); return;
     case PP_HEAD: pyHead(m, xf, d); return;
     case PP_PELVIS: pyPelvis(m, xf, d); return;
     case PP_THL: case PP_THR: pyThigh(m, xf, d, side); return;
@@ -925,11 +1638,13 @@ static void pyPart(Mesh& m, const m4& xf, int part, const PyDress& d, bool grip)
   }
 }
 
-struct PyBody { GpuMesh part[PP_N], fist[2]; };
+struct PyBody { GpuMesh part[PP_N], fist[2], eye, blink, coat, held, face[MOOD_COUNT]; };
 
-static PyBody pyBodyBuild(const Look& look, int lod) {
+static PyBody pyBodyBuild(const Look& look, int lod, const PyCast* cast = nullptr) {
   PyBody b{};
-  PyDress d{look, lod};
+  PyDress d{look, lod, cast ? cast->shape.belly : 0, cast ? cast->head : look.v[LS_BODY] ? pyHeroHead + 1 : pyHeroHead, cast ? cast->garb : 0u, cast != nullptr};
+  pyHeadReady(d.head);
+  pyUseHead(d.head);
   m4 grown = scaleM({pyK, pyK, pyK});
   for (int i = 0; i < PP_N; i++) {
     Mesh m;
@@ -941,32 +1656,300 @@ static PyBody pyBodyBuild(const Look& look, int lod) {
     pyPart(m, grown, PP_HDL + s, d, true);
     b.fist[s] = rdUpload(m);
   }
+  if (!lod) {
+    Mesh eye, blink;
+    pyEyeBall(eye, grown, d, {0, 0, 0});
+    pyBlink(blink, grown, d);
+    b.eye = rdUpload(eye);
+    b.blink = rdUpload(blink);
+    for (int k = 0; k < MOOD_COUNT; k++) {
+      Mesh face;
+      pyMouth(face, grown, d, pyMoods[k]);
+      for (float s : {-1.f, 1.f}) pyBrow(face, grown, d, s, pyMoods[k]);
+      b.face[k] = rdUpload(face);
+    }
+  }
+  if (cast) {
+    Mesh eye, blink, held;
+    pyEyeBall(eye, grown, d, {0, 0, 0});
+    pyBlink(blink, grown, d);
+    b.eye = rdUpload(eye);
+    b.blink = rdUpload(blink);
+    if (cast->hold) {
+      pyPart(held, grown, PP_HDR, d, true);
+      pyHeld(held, grown, cast->hold, 7);
+      b.held = rdUpload(held);
+    }
+  }
+  if (lod && (d.pick(LS_TOP) == TOP_RAIN || d.garb & GB_SKIRT)) {
+    Mesh m;
+    pyCoat(m, grown, d);
+    b.coat = rdUpload(m);
+  }
   return b;
 }
 
 static void pyBodyFree(PyBody& b) {
   for (GpuMesh& g : b.part) rdFree(g);
   for (GpuMesh& g : b.fist) rdFree(g);
+  for (GpuMesh& g : b.face) rdFree(g);
+  for (GpuMesh* g : {&b.eye, &b.blink, &b.coat, &b.held})
+    if (*g) rdFree(*g);
   b = {};
 }
 
 static m4 pyBuildScale(const Look& look) { return look.v[LS_BODY] == 1 ? scaleM({.925f, .945f, .935f}) : mIdent(); }
 
-static void pyBodyDraw(const PyBody& b, const Look& look, const m4& root, const PyJ& j, uint32_t tint) {
-  m4 frame = root * pyBuildScale(look), shrink = scaleM({1 / pyK, 1 / pyK, 1 / pyK});
-  for (int i = 0; i < PP_HDL; i++) rdDrawAt(b.part[i], frame * j.m[i] * shrink, tint);
-  for (int s = 0; s < 2; s++) rdDrawAt(j.grip ? b.fist[s] : b.part[PP_HDL + s], frame * j.m[PP_FAL + s] * translate({0, -.255f, 0}) * shrink, tint);
+static m4 pyCoatAt(const PyJ& j) {
+  const m4& P = j.m[PP_PELVIS];
+  float ahead = 0, behind = 0;
+  for (int s = 0; s < 2; s++) {
+    const m4& T = j.m[PP_THL + s];
+    float f = T.m[4] * P.m[8] + T.m[5] * P.m[9] + T.m[6] * P.m[10];
+    ahead = std::max(ahead, f);
+    behind = std::max(behind, -f);
+  }
+  float spread = std::max(ahead, behind), seated = smoothstep(.55f, .90f, ahead);
+  return P * rotX(.65f * asinf(clampf(P.m[9], -.9f, .9f)) * smoothstep(.97f, .70f, fabsf(P.m[9])) - .10f * spread * (1 - seated)) * scaleM({1 + .06f * spread, 1 - .45f * seated, 1 + .90f * std::min(spread, .28f)});
 }
 
-struct PyX{ float crouch=0,push=-1,air=0,tuck=0,grab=0,lean=0,wob=0,seat=.90f,wave=0,old=0,gait=1,hdy=0,hdz=0,tilt=0,axle=.125f; bool pedal=true; bool stand=false; };
+static v3 pyInto(const m4& M, v3 w, bool point) {
+  if (point) w = w - v3{M.m[12], M.m[13], M.m[14]};
+  v3 out;
+  float* o = &out.x;
+  for (int i = 0; i < 3; i++) {
+    v3 axis{M.m[i * 4], M.m[i * 4 + 1], M.m[i * 4 + 2]};
+    o[i] = dot(axis, w) / dot(axis, axis);
+  }
+  return out;
+}
+
+static struct PyDrape {
+  GpuMesh mesh = 0;
+  float time = -1, yaw = 0, spin = 0, spinV = 0, vent = 0;
+  m4 root{};
+  v3 last{1e9f, 0, 0}, flow{}, rate{}, now[2][8], was[2][8];
+} pyDrape;
+
+static v3 pyShove(v3 p, v3 a, v3 b, float ra, float rb, v3 out) {
+  v3 d = b - a;
+  float t = saturate(dot(p - a, d) / std::max(1e-6f, dot(d, d))), R = lerp(ra, rb, t);
+  v3 w = p - (a + d * t);
+  float l = len(w);
+  if (l >= R) return p;
+  return p + (l > 1e-4f ? w / l : out) * (R - l);
+}
+
+static void pyDrapeSkirt(Mesh& m, const PyDress& d, const PyJ& J, v3 down, v3 flow) {
+  const int half = 19, rows = 10, columns = 2 * (half + 1);
+  static const float level[rows + 1] = {0, .09f, .20f, .32f, .44f, .56f, .68f, .80f, .90f, .955f, 1};
+  const m4& P = J.m[PP_PELVIS];
+  uint32_t c = pyCoatTint(d);
+  float hips = d.slender() ? 1.03f : 1, drop = .438f, speed = std::min(1.f, len(flow) * 1.6f);
+  v3 at[rows + 1][columns], up = norm(mulD(P, {0, 1, 0})), joint[2][3];
+  for (int s = 0; s < 2; s++)
+    for (int k = 0; k < 3; k++) {
+      const m4& M = J.m[(k == 0 ? PP_THL : k == 1 ? PP_SHL : PP_FTL) + s];
+      joint[s][k] = {M.m[12], M.m[13], M.m[14]};
+    }
+  v3 core = mulP(P, {0, .02f, 0}), rump = mulP(P, {0, -.09f, .02f});
+  auto solid = [&](v3 p, v3 out) {
+    p = pyShove(p, core, rump, .128f, .128f, out);
+    for (int s = 0; s < 2; s++) {
+      p = pyShove(p, joint[s][0], joint[s][1], .112f, .102f, out);
+      p = pyShove(p, joint[s][1], joint[s][2], .102f, .088f, out);
+    }
+    float floor = (p.z > J.seatZ ? J.seat : 0) + .014f;
+    if (p.y < floor) p.y = floor;
+    return p;
+  };
+  auto angle = [&](int k) {
+    float s = k <= half ? .512f * k / half : .488f + .512f * (k - half - 1) / half;
+    return PI / 2 + .10f + (2 * PI - .20f) * s;
+  };
+  for (int k = 0; k < columns; k++) {
+    float a = angle(k), cs = cosf(a), sn = sinf(a), square = powf(powf(fabsf(cs), 2.1f) + powf(fabsf(sn), 2.1f), -1 / 2.1f), side = k <= half ? 1.f : -1.f;
+    float back = powf(std::max(0.f, -sn), 8), rim = powf(std::max(0.f, sn), 10);
+    v3 p = mulP(P, {.176f * hips * cs * square, .060f, -(sn > 0 ? .128f : .122f) * sn * square}), out = norm(mulD(P, {cs, 0, -sn})), around = norm(cross(up, out));
+    at[0][k] = p;
+    for (int j = 1; j <= rows; j++) {
+      float t = level[j], seg = (t - level[j - 1]) * drop;
+      v3 hang = norm(lerp(-up, down, .25f + .75f * smoothstep(0, .5f, t))), sway = flow * (.25f + .95f * t);
+      float flap = sinf(gTime * 13 + a * 2.5f - t * 4) * .22f * speed * t;
+      v3 dir = norm(hang + sway + out * (.17f + .10f * rim + flap) + around * (pyDrape.spin * t + side * back * (.05f - pyDrape.vent * .30f * smoothstep(.30f, .80f, t))) + (rim > .1f ? around * (side * rim * .10f * t) : v3{0, 0, 0}));
+      v3 q = p + dir * seg;
+      float rest = 1;
+      for (int pass = 0; pass < 2; pass++) {
+        v3 free = q;
+        q = solid(q, out);
+        if (J.seat > 0 && free.y < J.seat && q.y >= J.seat) rest = .16f;
+        q = p + norm(q - p) * (seg * rest);
+      }
+      at[j][k] = p = solid(q, out);
+    }
+  }
+  for (int pass = 0; pass < 2; pass++)
+    for (int j = 2; j <= rows; j++) {
+      v3 line[columns];
+      for (int k = 0; k < columns; k++) {
+        int lo = k <= half ? 0 : half + 1, hi = k <= half ? half : columns - 1;
+        line[k] = at[j][k] * .5f + (at[j][std::max(lo, k - 1)] + at[j][std::min(hi, k + 1)]) * .25f;
+      }
+      for (int k = 0; k < columns; k++) at[j][k] = pass ? solid(line[k], norm(mulD(P, {cosf(angle(k)), 0, -sinf(angle(k))}))) : line[k];
+    }
+  m4 grown = scaleM({pyK, pyK, pyK});
+  for (int part = 0; part < 2; part++) {
+    int from = part * (half + 1);
+    PyGrid shell(half + 1, rows + 1), lining(half + 1, rows + 2);
+    for (int j = 0; j <= rows; j++)
+      for (int k = 0; k <= half; k++) {
+        float t = level[rows - j], a = angle(from + k), sn = sinf(a), edge = std::min(k, half - k), pleat = sinf(a * 7 + 1.4f * sinf(a * 2)), fold = pleat * t;
+        int i = from + k, l = std::max(0, k - 1) + from, h = std::min(half, k + 1) + from;
+        v3 p = at[rows - j][i], along = at[std::max(0, rows - j - 1)][i] - at[std::min(rows, rows - j + 1)][i], out = norm(cross(at[rows - j][h] - at[rows - j][l], along));
+        bool seam = t > .93f && t < .97f, pocket = sn > .05f && sn < .80f && t > .15f && t < .40f;
+        float lift = .0125f + .0115f * fold + (part ? 0 : .005f * powf(std::max(0.f, -sn), 40)) + (pocket ? .007f : 0);
+        shell.set(j, k, p + out * lift, shade(c, (seam ? .78f : t > .98f || edge < .5f ? 1.13f : 1) * (.96f + .13f * fold) * (pocket && t > .30f ? 1.08f : 1)), (.62f + .38f * smoothstep(.03f, .16f, t)) * (.86f + .20f * fold));
+        lining.set(rows - j, k, p - out * .003f, shade(c, .46f), .55f);
+        if (!j) lining.set(rows + 1, k, p + out * lift, shade(c, 1.05f), .7f);
+      }
+    pyStitch(m, grown, shell, M_CLOTH, false);
+    pyStitch(m, grown, lining, M_CLOTH, false);
+    for (int j = 0; j < rows; j++)
+      for (int k : {0, half}) {
+        v3 a = shell.p[j * shell.w + k], b = shell.p[(j + 1) * shell.w + k], e = lining.p[(rows - j) * lining.w + k], f = lining.p[(rows - j - 1) * lining.w + k];
+        if (k) m.quad(a * pyK, e * pyK, f * pyK, b * pyK, M_CLOTH, shade(c, 1.05f), {0, 0}, {.01f, .04f});
+        else m.quad(e * pyK, a * pyK, b * pyK, f * pyK, M_CLOTH, shade(c, 1.05f), {0, 0}, {.01f, .04f});
+      }
+  }
+}
+
+static void pyDrapeTail(Mesh& m, const m4& T, const v3* node, float turn) {
+  const int rows = 21, around = 10;
+  m4 grown = scaleM({pyK, pyK, pyK});
+  v3 wide = norm(mulD(T, {cosf(turn), .10f, sinf(turn)}));
+  PyGrid g(around + 1, rows + 1);
+  v3 tip{}, along{}, side{}, out{};
+  for (int j = 0; j <= rows; j++) {
+    float t = 7 * (1 - (float)j / rows), u = t - std::min(6, (int)t);
+    int i = std::min(6, (int)t);
+    v3 a = node[std::max(0, i - 1)], b = node[i], c = node[i + 1], e = node[std::min(7, i + 2)];
+    v3 p = (b * 2 + (c - a) * u + (a * 2 - b * 5 + c * 4 - e) * (u * u) + (b * 3 - a - c * 3 + e) * (u * u * u)) * .5f, dir = norm(node[std::min(7, i + 1)] - node[i]);
+    v3 w = norm(wide - dir * dot(wide, dir)), o = norm(cross(w, dir));
+    if (!j) tip = p, along = dir, side = w, out = o;
+    float reach = .036f * (1 + .035f * t), curl = .010f * sinf(t * 1.1f + turn);
+    for (int k = 0; k <= around; k++) {
+      float q = 2 * PI * (k % around) / around, rib = (k & 1) ? .76f : 1.05f;
+      g.set(j, k, p + w * (reach * cosf(q)) + o * ((.0085f + ((k & 1) ? -.0022f : .0016f)) * sinf(q) + curl * cosf(q) * cosf(q)), shade(pyStripe(j / 3), rib * ((j % 3) ? 1 : .90f)), (k & 1) ? .72f : 1);
+    }
+  }
+  pyStitch(m, grown, g, M_CLOTH, true);
+  for (int i = 0; i < 7; i++) {
+    float x = (i - 3) / 3.f;
+    v3 a = tip + side * (x * .034f) - along * .004f, b = a + along * .028f + side * (.004f * x + .003f * sinf(i * 4.f)) + out * (.004f * sinf(i * 2.3f)), e = b + along * .024f + side * (.006f * sinf(i * 7.f + gTime * 3));
+    v3 path[3] = {a, b, e};
+    const float w[3] = {.0032f, .0036f, .0022f};
+    pySweep(m, grown, path, w, 3, 3, M_CLOTH, pyStripe(i & 1 ? 0 : 1));
+  }
+}
+
+static float pyDrapeFloor = -1e9f;  // the scarf comes to rest here: on the grass or the bench somebody lies on
+static void pyDrapeDraw(const m4& frame, const Look& look, const PyJ& J, const m4& shrink, uint32_t tint) {
+  PyDrape& D = pyDrape;
+  bool same = gTime == D.time && !memcmp(&D.root, &frame, sizeof frame);
+  if (!same || !D.mesh) {
+    v3 at{frame.m[12], frame.m[13], frame.m[14]}, step = at - D.last;
+    float dt = clampf(gTime - D.time, 0, .05f), yaw = atan2f(frame.m[8], frame.m[10]);
+    bool reset = len(step) > 1.2f || gTime - D.time > .5f || gTime < D.time;
+    const m4& T = J.m[PP_TORSO];
+    static const v3 anchor[2] = {{-.045f, .545f, -.108f}, {.045f, .592f, .108f}};
+    if (reset) {
+      D.flow = D.rate = {0, 0, 0};
+      D.spin = D.spinV = 0;
+      for (int k = 0; k < 2; k++)
+        for (int i = 0; i < 8; i++) D.now[k][i] = D.was[k][i] = mulP(frame * T, anchor[k] + v3{0, -.045f * i, (k ? 1 : -1) * .06f});
+    } else if (dt > 1e-4f) {
+      v3 v = step / dt, want = v3{v.x, v.y * 1.3f, v.z} * -.085f;
+      float l = len(want), turn = clampf(wrapPi(yaw - D.yaw) / dt * -.13f, -.7f, .7f);
+      if (l > .85f) want = want * (.85f / l);
+      D.rate += ((want - D.flow) * 150 - D.rate * 13) * dt;
+      D.flow += D.rate * dt;
+      D.spinV += ((turn - D.spin) * 130 - D.spinV * 11) * dt;
+      D.spin += D.spinV * dt;
+    }
+    m4 body = frame * T;
+    auto keepOut = [&](v3 w) {
+      v3 p = pyInto(body, w, true);
+      float x = p.x / .215f, z = (p.z - .004f) / (p.z < 0 ? .200f : .182f), q = sqrtf(x * x + z * z);
+      if (q < 1 && p.y < .535f) p.x /= std::max(q, .2f), p.z = .004f + (p.z - .004f) / std::max(q, .2f);
+      w = mulP(body, p);
+      w.y = std::max(w.y, pyDrapeFloor);
+      return w;
+    };
+    v3 fall{0, -1, 0};  // lying down, coat and scarf lie along the body instead of hanging at right angles to it
+    if (pyDrapeFloor > -1e8f) fall = norm(norm(v3{body.m[4], body.m[5], body.m[6]}) * -1.f + v3{0, -.12f, 0});
+    int substeps = reset ? 90 : std::clamp((int)lrintf(dt * 120), 0, 6);
+    for (int n = 0; n < substeps; n++)
+      for (int k = 0; k < 2; k++) {
+        v3 root = mulP(body, anchor[k]);
+        for (int i = 1; i < 8; i++) {
+          v3 now = D.now[k][i], gust{.35f * sinf(gTime * 1.9f + i * .5f + k), 0, .35f * cosf(gTime * 1.4f + i * .6f + k)};
+          D.now[k][i] = now + (now - D.was[k][i]) * .955f + (fall * 8.5f + gust) * (1 / 14400.f);
+          D.was[k][i] = now;
+        }
+        D.now[k][0] = root;
+        for (int pass = 0; pass < 3; pass++)
+          for (int i = 1; i < 8; i++) {
+            v3 d = D.now[k][i] - D.now[k][i - 1];
+            float gap = len(d), fix = (gap - .047f) / std::max(gap, 1e-4f);
+            if (i > 1) D.now[k][i - 1] += d * (fix * .5f), D.now[k][i] -= d * (fix * .5f);
+            else D.now[k][i] -= d * fix;
+            D.now[k][i] = keepOut(D.now[k][i]);
+          }
+      }
+    v3 lift[2];
+    for (int s = 0; s < 2; s++) lift[s] = mulP(frame, v3{J.m[PP_SHL + s].m[12], J.m[PP_SHL + s].m[13], J.m[PP_SHL + s].m[14]});
+    D.vent = saturate(len(lift[0] - lift[1]) * 1.6f - .25f + len(D.flow) * .5f);
+    D.time = gTime, D.last = at, D.yaw = yaw, D.root = frame;
+    PyDress d{look, 0};
+    Mesh m;
+    pyDrapeSkirt(m, d, J, norm(pyInto(frame, fall, false)), pyInto(frame, D.flow, false));
+    for (int k = 0; k < 2; k++) {
+      v3 node[8];
+      for (int i = 0; i < 8; i++) node[i] = pyInto(frame, D.now[k][i], true);
+      pyDrapeTail(m, T, node, k ? .12f : -.25f);
+    }
+    if (D.mesh) rdFree(D.mesh);
+    D.mesh = rdUpload(m);
+  }
+  rdDrawAt(D.mesh, frame * shrink, tint);
+}
+
+static void pyBodyDraw(const PyBody& b, const Look& look, const m4& root, const PyJ& j, uint32_t tint, float seed = -1) {
+  m4 frame = root * pyBuildScale(look), shrink = scaleM({1 / pyK, 1 / pyK, 1 / pyK});
+  bool hero = b.face[0], main = gPass == PS_MAIN;
+  for (int i = 0; i < PP_HDL; i++)
+    if (hero || main || i < PP_FTL || i > PP_FTR) rdDrawAt(b.part[i], frame * j.m[i] * shrink, tint);
+  if (hero || main)
+    for (int s = 0; s < 2; s++) rdDrawAt(s && j.held && b.held ? b.held : j.grip ? b.fist[s] : b.part[PP_HDL + s], frame * j.m[PP_FAL + s] * translate({0, -.238f, 0}) * rotX(j.wrist[s]) * shrink, tint);
+  if (b.coat) rdDrawAt(b.coat, frame * pyCoatAt(j) * shrink, tint);
+  if (hero && look.v[LS_TOP] == TOP_RAIN) pyDrapeDraw(frame, look, j, shrink, tint);
+  if (!main) return;
+  float now = gTime + std::max(0.f, seed), beat = now / 1.35f, k = floorf(beat), blink = fmodf(now + 1, 3.7f);
+  auto aim = [&](float i, int axis) { uint32_t h = hash2((int)i + (int)(seed * 10), 91 + axis); return h & 1 ? 0.f : ((h >> 4) & 255) / 127.5f - 1; };
+  float go = smoothstep(0, .07f, beat - k), yaw = clampf(lerp(aim(k - 1, 0), aim(k, 0), go) * .20f + (hero ? pyHY * .45f : j.gazeYaw), -.32f, .32f), pitch = lerp(aim(k - 1, 1), aim(k, 1), go) * .08f + j.gazePitch;
+  for (int s = 0; s < 2; s++) rdDrawAt(b.eye, frame * j.m[PP_HEAD] * translate(pyEyeAt(s ? 1.f : -1.f)) * rotY(yaw) * rotX(pitch) * shrink, tint);
+  if (hero) rdDrawAt(b.face[pyMoodNow], frame * j.m[PP_HEAD] * shrink, tint);
+  if ((hero && pyMoodNow == MOOD_WINCE) || blink < .13f || (blink > 1.9f && blink < 2.0f && ((int)((now + 1) / 3.7f) & 1))) rdDrawAt(b.blink, frame * j.m[PP_HEAD] * shrink, tint);
+}
+
+struct PyX{ float crouch=0,push=-1,air=0,tuck=0,grab=0,lean=0,wob=0,seat=.90f,wave=0,old=0,gait=1,hdy=0,hdz=0,tilt=0,axle=.125f,limp=0,bounce=0; bool pedal=true; bool stand=false; };
 static m4 pyBasis(v3 o,v3 down,v3 fwd){ v3 y=-norm(down),z=-norm(fwd-y*dot(fwd,y)),x=cross(y,z); return{{x.x,x.y,x.z,0,y.x,y.y,y.z,0,z.x,z.y,z.z,0,o.x,o.y,o.z,1}}; }
 static void pyLegIK(PyJ&J,int s,v3 hip,v3 ank,v3 pole,float footYaw,float footPitch){
   const float a=.43f,b=.42f; v3 d=ank-hip; float L=clampf(len(d),.2f,a+b-.004f); v3 u=norm(d),k=norm(pole-u*dot(pole,u)); float ca=clampf((a*a+L*L-b*b)/(2*a*L),-1,1),sa=sqrtf(1-ca*ca);
   v3 t=u*ca+k*sa,kn=hip+t*a,an=hip+u*L; v3 fw=k*ca-u*sa; J.m[PP_THL+s]=pyBasis(hip,t,fw); v3 sh=an-kn; J.m[PP_SHL+s]=pyBasis(kn,sh,fw+sh*.01f); J.m[PP_FTL+s]=trs(an,footYaw,footPitch,0,{1,1,1}); }
-static float pyHY=0,pyHP=0;
 static void pyArmIK(PyJ&J,int s,v3 hand,v3 pole){ const float a=.29f,b=.33f; m4&U=J.m[PP_UAL+s]; v3 o{U.m[12],U.m[13],U.m[14]},d=hand-o; float L=clampf(len(d),.12f,a+b-.004f); v3 u=norm(d),k=norm(pole-u*dot(pole,u)); float ca=clampf((a*a+L*L-b*b)/(2*a*L),-1,1),sa=sqrtf(1-ca*ca); v3 t=u*ca+k*sa,e=o+t*a,h=o+u*L,fw=norm(u*sa-k*ca); U=pyBasis(o,t,fw); J.m[PP_FAL+s]=pyBasis(e,h-e,norm(fw+v3{0,.15f,0})); }
 static void pyUpper(PyJ&J,const m4&P,float sy,float sp,float sr,float hy,float hp,const float*sh,const float*out,const float*el){
-  m4 T=P*rotY(sy)*rotX(sp)*rotZ(sr); J.m[PP_PELVIS]=P; J.m[PP_TORSO]=T; J.m[PP_HEAD]=T*translate({0,.548f,0})*rotY(hy+pyHY)*rotX(hp+pyHP)*scaleM(gFun.head?v3{2.3f,2.25f,2.3f}:v3{1.09f,1.09f,1.09f});
+  m4 T=P*rotY(sy)*rotX(sp)*rotZ(sr); J.m[PP_PELVIS]=P; J.m[PP_TORSO]=T; J.m[PP_HEAD]=T*translate({0,.548f,0})*rotY(hy+pyHY)*rotX(hp+pyHP)*scaleM(gFun.head?v3{2.3f,2.25f,2.3f}:v3{1.17f,1.16f,1.17f});
   for(int s=0;s<2;s++){ float d=s?1.f:-1.f; m4 A=T*translate({d*.183f,.448f,.002f})*rotX(sh[s])*rotZ(-d*out[s]); J.m[PP_UAL+s]=A; J.m[PP_FAL+s]=A*translate({0,-.29f,0})*rotX(el[s])*rotZ(d*.12f); } }
 
 static float pyStride(float speed) { return speed < 1.5f ? .55f + .665f * speed : 1.55f + .46f * (speed - 1.5f); }
@@ -974,8 +1957,8 @@ static float pyStride(float speed) { return speed < 1.5f ? .55f + .665f * speed 
 static void pyWalk(PyJ& J, float ph, float sp, const PyX& X) {
   float run = smoothstep(1.9f, 3.4f, sp), haste = saturate((sp - 3) / 4), duty = lerp(.60f, lerp(.42f, .30f, haste), run), travel = pyStride(sp) * duty, cs = cosf(ph), sn = sinf(ph), lively = saturate(sp / 1.1f);
   J.grip = run > .5f;
-  float bob = lerp(.014f * lively, -.032f, run) * cosf(2 * (ph - duty * PI)), lean = lerp(.035f, .13f + .08f * haste, run) + X.old * .1f;
-  m4 P = translate({-.018f * sn * (1 - run), lerp(.900f, .872f, run) + bob, 0}) * rotY(.13f * cs * lively) * rotX(-lean) * rotZ(-.035f * sn * lively);
+  float bob = lerp(.028f * lively * (.8f + .9f * X.bounce), -.046f, run) * cosf(2 * (ph - duty * PI)) - .022f * X.limp * std::max(0.f, sn), lean = lerp(.045f, .16f + .09f * haste, run) + X.old * .16f;
+  m4 P = translate({-.024f * sn * (1 - run), lerp(.896f, .872f, run) + bob, 0}) * rotY(.20f * cs * lively) * rotX(-lean) * rotZ(-(.072f + .060f * X.limp) * sn * lively);
   for (int s = 0; s < 2; s++) {
     float q = ph / (2 * PI) + s * .5f, d = s ? 1.f : -1.f;
     q -= floorf(q);
@@ -987,9 +1970,9 @@ static void pyWalk(PyJ& J, float ph, float sp, const PyX& X) {
     if (!planted) ankle.y += lerp(.045f * lively, .20f + .16f * haste, run) * sinf(PI * powf(u, .8f));
     pyLegIK(J, s, mulP(P, {d * .088f, -.02f, 0}), ankle, {d * .10f, 0, -1}, d * .07f, pitch);
   }
-  float swing = lerp(.42f * lively, .75f + .2f * haste, run) * X.gait, bend = lerp(.22f, 1.45f, run);
-  float sh[2] = {-swing * cs + .04f, swing * cs + .04f}, out[2] = {.12f, .12f}, el[2] = {bend + .25f * std::max(0.f, -cs) * lively, bend + .25f * std::max(0.f, cs) * lively};
-  pyUpper(J, P, -.24f * cs * lively, -X.old * .2f, .02f * sn * lively, .10f * cs * lively, lean * .8f + X.old * .2f, sh, out, el);
+  float swing = lerp(.62f * lively, .94f + .2f * haste, run) * X.gait, bend = lerp(.22f, 1.45f, run);
+  float sh[2] = {-swing * cs + .04f, swing * cs + .04f}, out[2] = {.15f, .15f}, el[2] = {bend + .34f * std::max(0.f, -cs) * lively, bend + .25f * std::max(0.f, cs) * lively};
+  pyUpper(J, P, -.40f * cs * lively, -X.old * .28f - .05f * run * cosf(2 * ph), .072f * sn * lively, .13f * cs * lively, lean * .8f + X.old * .26f + .035f * lively * sinf(2 * ph), sh, out, el);
 }
 
 static void pyStandStill(PyJ& J, float seed) {
@@ -1000,6 +1983,24 @@ static void pyStandStill(PyJ& J, float seed) {
   pyUpper(J, P, -.05f * look, .018f * breath, .055f * shift, .18f * look, .02f - .018f * breath, sh, out, el);
   pyLegIK(J, 0, mulP(P, {-.088f, -.02f, 0}), {-.118f, .08f, .015f}, {-.18f, 0, -1}, -.20f, 0);
   pyLegIK(J, 1, mulP(P, {.088f, -.02f, 0}), {.122f, .08f, -.045f}, {.20f, 0, -1}, .24f, 0);
+}
+
+static void pyArmIK(PyJ&, int, v3, v3);
+
+static void pyIdleLife(PyJ& J, float still) {
+  float t = fmodf(still, 17);
+  auto span = [&](float a, float b) { return smoothstep(a, a + .55f, t) * (1 - smoothstep(b - .55f, b, t)); };
+  float scarf = span(3.5f, 6.2f), tap = span(7.5f, 10.5f), shade0 = span(12, 15.5f);
+  auto reach = [&](int s, v3 goal, float w, v3 pole) {
+    if (w > .001f) pyArmIK(J, s, lerp(mulP(J.m[PP_FAL + s], {0, -.33f, 0}), goal, w), pole);
+  };
+  float tug = .014f * sinf(t * 7);
+  if (scarf > 0) {
+    reach(0, {-.085f, 1.375f + tug, -.185f}, scarf, {-1, -.8f, .1f});
+    reach(1, {.095f, 1.375f - tug, -.185f}, scarf, {1, -.8f, .1f});
+  }
+  if (shade0 > 0) reach(1, {.050f, 1.665f, -.165f}, shade0, {1, .15f, -.2f}), J.wrist[1] = .25f * shade0;
+  if (tap > 0) J.m[PP_FTR] = J.m[PP_FTR] * translate({0, -.06f, .055f}) * rotX(tap * .34f * std::max(0.f, sinf(t * 13))) * translate({0, .06f, -.055f});
 }
 
 static void pySportPose(PyJ& J, int pose, float ph, float amount);
@@ -1017,14 +2018,14 @@ static void pyPose(PyJ&J,int pose,float ph,float sp,const PyX&X){
     pyUpper(J,P,amp*.42f*sinf(ph),-br*.7f-X.old*.22f,pose==3?-.06f:-w*.03f*cosf(ph),-amp*.2f*sinf(ph),w*lerp(.02f,.13f,run)+X.old*.26f,sh,out,el);
     float lo=1e9f; for(int s=0;s<2;s++){lo=std::min(lo,mulP(J.m[PP_FTL+s],{0,-.08f,.075f}).y);lo=std::min(lo,mulP(J.m[PP_FTL+s],{0,-.08f,-.18f}).y);}
     float up=-lo+(run*w>0?.055f*run*w*(1-cosf(2*ph+.9f))*.5f:0)+(X.stand?.17f:0); if(pose==5)up=-lo-.02f; for(auto&m:J.m)m.m[13]+=up; if(pose==2){ for(auto&m:J.m)m.m[13]-=.045f; for(int s=0;s<2;s++){ pyArmIK(J,s,{s?.23f:-.23f,1.12f,-.30f},{s?.8f:-.8f,-1,.4f}); const m4&h=J.m[PP_THL+s]; pyLegIK(J,s,{h.m[12],h.m[13],h.m[14]},s?v3{.030f,.25f,.23f}:v3{-.030f,.25f,-.06f},{s?.25f:-.12f,0,-1},s?.35f:-.05f,0); } } return; }
-  if(pose==6){ m4 P=translate({0,.49f,.16f})*rotX(.10f); bool k=X.wave>.5f; float br=.015f*sinf(ph),sh[2]={.55f,.55f},out[2]={.16f,.16f},el[2]={1.05f,1.05f}; pyUpper(J,P,.05f,-.22f+br,0,k?.3f:-.2f,.12f-br,sh,out,el); for(int s=0;s<2;s++){float d=s?1.f:-1.f; bool cr=k&&s; pyLegIK(J,s,mulP(P,{d*.088f,-.02f,0}),cr?v3{-.03f,.30f,-.44f}:v3{d*.11f,.08f,-.30f-(s?.06f:0)},{d*.12f,1,-.6f},d*.1f,cr?.35f:0);} return; }
+  if(pose==6){ pyMoodNow=MOOD_CALM; J.seat=.385f; J.seatZ=-.10f; m4 P=translate({0,.49f,.16f})*rotX(.10f); bool k=X.wave>.5f; float br=.015f*sinf(ph),sh[2]={.55f,.55f},out[2]={.16f,.16f},el[2]={1.05f,1.05f}; pyUpper(J,P,.05f,-.22f+br,0,k?.3f:-.2f,.12f-br,sh,out,el); for(int s=0;s<2;s++){float d=s?1.f:-1.f;pyArmIK(J,s,{d*.13f,s&&k?.66f:.60f,-.19f+(s?.03f:0)},{d*.9f,-.4f,.5f});J.wrist[s]=.25f;} for(int s=0;s<2;s++){float d=s?1.f:-1.f; bool cr=k&&s; pyLegIK(J,s,mulP(P,{d*.088f,-.02f,0}),cr?v3{-.03f,.30f,-.44f}:v3{d*.11f,.08f,-.30f-(s?.06f:0)},{d*.12f,1,-.6f},d*.1f,cr?.35f:0);} return; }
   if(pose>=7&&pose!=11){
     float a=sinf(ph),c2=cosf(ph),b2=sinf(2*ph); v3 pp{.022f,.915f,0},f0{-.12f,.08f,.02f},f1{.13f,.08f,-.05f}; float yw=0,pi=0,ro=.03f,sy=0,sp=0,hy=0,hp=0,sh[2]={.1f,.1f},out[2]={.15f,.15f},el[2]={.3f,.3f}; v3 h0{0,0,0},h1{0,0,0}; bool i0=false,i1=false;
     if(pose==7){pp={.055f*a,.885f+.022f*b2,.02f*c2};yw=.28f*a;ro=.07f*a;sy=-.24f*a;hy=.15f*c2;f0.y+=.05f*std::max(0.f,a);f1.y+=.05f*std::max(0.f,-a);i0=i1=true;h0={-.24f+.05f*a,1.18f+.09f*c2,-.34f};h1={.27f+.05f*a,1.26f-.10f*c2,-.32f};}
     else if(pose==8){pp={0,.90f,0};ro=.02f*a;sp=-.06f;hp=.22f;hy=.12f*a;float w=.045f*a;i0=i1=true;h0={-.27f-w,1.13f,-.24f};h1={.27f+w,1.16f,-.24f};}
     else if(pose==9){pi=-.12f;sp=-.16f;hp=.42f;float t=std::max(0.f,a);i1=true;h1={.24f+.10f*t,1.0f+.10f*t,-.34f-.18f*t};sh[0]=.45f;el[0]=1.2f;}
     else if(pose==10){pp={0,.86f,.10f};pi=.16f;sp=-.06f;f0={-.09f,.08f,-.18f};f1={.10f,.34f,.16f};i1=true;float t=smoothstep(.55f,.95f,a);h1=lerp(v3{.20f,1.03f,-.26f},v3{.06f,1.49f,-.22f},t);hp=.08f-.25f*t;sh[0]=-.1f;hy=-.3f*(1-t);}
-    else if(pose==12){hp=.52f+.02f*a;sp=-.10f;i0=i1=true;h0={-.05f,1.20f,-.27f};h1={.055f,1.19f+.006f*b2,-.26f};}
+    else if(pose==12){hp=-.40f+.02f*a;sp=-.10f;i0=i1=true;h0={-.05f,1.20f,-.27f};h1={.055f,1.19f+.006f*b2,-.26f};}
     else if(pose==13){i1=true;h1={.40f+.09f*a,1.72f,-.12f};ro=-.02f;hp=-.06f;}
     m4 P=translate(pp)*rotY(yw)*rotX(pi)*rotZ(ro); pyUpper(J,P,sy,sp+.008f*a,-ro*1.4f,hy,hp,sh,out,el); if(i0)pyArmIK(J,0,h0,{-.6f,-1,.35f}); if(i1)pyArmIK(J,1,h1,pose==13?v3{1,-.6f,.1f}:v3{.6f,-1,.35f});
     pyLegIK(J,0,mulP(P,{-.088f,-.02f,0}),f0,{-.12f,0,-1},-.18f,0); pyLegIK(J,1,mulP(P,{.088f,-.02f,0}),f1,{.12f,0,-1},.2f,pose==10?-.9f:0); return; }
@@ -1037,11 +2038,11 @@ static void pyPose(PyJ&J,int pose,float ph,float sp,const PyX&X){
   if(pose==4){ float c=std::max(X.crouch,.6f); m4 P=translate({0,.90f-.30f*c,.06f})*rotX(-.35f); float sh[2]={.7f,.7f},out[2]={.25f,.25f},el[2]={.9f,.9f}; pyUpper(J,P,0,-.25f,0,0,.5f,sh,out,el);
     for(int s=0;s<2;s++){float d=s?1.f:-1.f;pyLegIK(J,s,mulP(P,{d*.088f,-.02f,0}),{d*.13f,.08f,s?.10f:-.08f},{d*.25f,0,-1},d*.15f,0);} return; }
   float c=saturate(X.crouch),b=0,dk=.112f+.08f,pt=0; if(X.push>=0){b=smoothstep(0,.22f,X.push)*(1-smoothstep(.76f,1,X.push));pt=X.push;}
-  float py=lerp(1.12f,.12f,b),fold=.16f+.62f*c+.12f*b+.25f*X.grab; v3 pp{lerp(-.05f-.15f*c,.03f,b),dk+.795f-.37f*c-.07f*b+X.tuck*.10f,lerp(.02f,-.14f,b)};
+  float py=lerp(1.12f,.12f,b),fold=.16f+.62f*c+.30f*b+.25f*X.grab; v3 pp{lerp(-.05f-.15f*c,.03f,b),dk+.795f-.37f*c-.095f*b-.03f*sinf((pt-.1f)*2*PI)*b+X.tuck*.10f,lerp(.02f,-.14f,b)};
   pp.z+=.13f*X.wave; m4 P=translate(pp)*rotZ(X.lean*.5f)*rotY(py)*rotX(-fold*.55f); float sw=sinf((pt-.2f)*2*PI)*b;
-  float w=X.wob*sinf(gTime*9),o=.24f+.26f*c+.62f*X.air; float sh[2]={lerp(.25f,-.5f*sw+.1f,b)+w,lerp(.15f,.6f*sw+.1f,b)-w},out[2]={o*(1-.5f*b),o*(1-.5f*b)},el[2]={.62f+.35f*c,.50f+.45f*c};
+  float w=X.wob*sinf(gTime*9),o=.24f+.26f*c+.80f*X.air+.75f*fabsf(X.lean); float sh[2]={lerp(.25f,-.75f*sw+.15f,b)+w,lerp(.15f,.90f*sw+.1f,b)-w},out[2]={o*(1-.5f*b),o*(1-.5f*b)},el[2]={.62f+.35f*c,.50f+.45f*c};
   if(X.grab>0){sh[1]=lerp(sh[1],.55f,X.grab);out[1]=lerp(out[1],.12f,X.grab);el[1]=lerp(el[1],.15f,X.grab);out[0]=lerp(out[0],1.5f,X.grab);}
-  pyUpper(J,P,lerp(-.18f,0,b),-fold*.6f,0,lerp(-.84f,-.1f,b),fold*.72f,sh,out,el);
+  pyUpper(J,P,lerp(-.18f,-.28f*sw,b)+X.lean*.6f,-fold*.6f,-X.lean*.25f,lerp(-.84f,-.1f+.15f*sw,b)+X.lean*.4f,fold*.72f,sh,out,el);
   float tk=X.tuck*.13f; v3 f0{.0f,dk+tk,lerp(-.235f,-.17f,b)},f1{0,dk+tk,.255f}; float fp=0;
   if(b>0){ float t=clampf((pt-.18f)/.56f,0,1),z=t<.62f?lerp(-.32f,.50f,t/.62f):lerp(.50f,.15f,(t-.62f)/.38f),y=.08f+(t<.12f?(.12f-t)*1.0f:t>.55f?.24f*sinf((t-.55f)/.45f*PI*.8f):0); f1=lerp(f1,v3{.24f,y,z},b); fp=-b*.6f*smoothstep(.45f,.7f,t); }
   v3 fw=yawFwd(py),rt=yawRight(py); pyLegIK(J,0,mulP(P,{-.088f,-.02f,0}),f0,fw*1.0f-rt*.35f,lerp(.98f,.08f,b),0); pyLegIK(J,1,mulP(P,{.088f,-.02f,0}),f1,fw*1.0f+rt*.35f,lerp(1.50f,.1f,b),fp);
@@ -1095,47 +2096,72 @@ static uint32_t pyDamp() { return shade(rgb(255, 255, 255), 1 - .25f * gWorld.we
 static void pyDrawMe(const m4& root, const PyJ& j) { pyBodyDraw(pyMe.body, pyMe.look, root, j, pyDamp()); }
 
 static Look pyCrowdLook(int index, int climate) {
-  Look k = lookRandom((uint32_t)index * 7919u + 13u);
+  const PyCast& c = pyCasts[index % pyCastN];
+  const PyFace& f = pyFaces[c.head];
+  Look k{{c.slender, c.skin, (uint8_t)(f.mane == MN_FRINGE ? HAIR_BALD : f.mane == MN_AFRO ? HAIR_AFRO : HAIR_SHORT), c.hair, (uint8_t)(f.whisker == WH_STUBBLE ? FACE_STUBBLE : FACE_CLEAN), c.top, c.topCol, c.legs, c.legsCol, c.shoes, c.shoesCol, c.hat, c.hatCol, c.eyewear, c.bag, c.bagCol}};
   uint8_t* v = k.v;
+  bool warm = v[LS_TOP] == TOP_RAIN || v[LS_TOP] == TOP_PUFFER, veil = f.mane == MN_VEIL;
   if (climate == 1) {
-    v[LS_TOP] = index % 3 == 0 ? TOP_RAIN : index % 3 == 1 ? TOP_PUFFER : TOP_DENIM;
-    if (v[LS_LEGS] == LEGS_SHORTS) v[LS_LEGS] = LEGS_JEANS;
-    if (v[LS_HAT] == HAT_NONE || v[LS_HAT] == HAT_HEADBAND) v[LS_HAT] = index % 4 ? HAT_BEANIE : HAT_NONE;
+    if (!warm && !(c.garb & (GB_DUNGAREES | GB_VEST | GB_APRON))) v[LS_TOP] = c.garb & GB_SUIT || index % 2 ? TOP_RAIN : TOP_PUFFER;
+    if (c.garb & (GB_DUNGAREES | GB_APRON)) v[LS_TOP] = TOP_KNIT;
+    if (!veil && v[LS_HAT] == HAT_NONE && index % 3 != 1) v[LS_HAT] = HAT_BEANIE, v[LS_HATCOL] = (uint8_t)((index * 5 + 8) % 12);
   }
-  if (climate == 2) {
-    v[LS_TOP] = index % 2 ? TOP_TANK : TOP_TEE;
+  if (climate == 2 && !veil) {
+    v[LS_TOP] = index % 3 == 0 ? TOP_PUFFER : index % 2 ? TOP_TANK : TOP_TEE;
     v[LS_TOPCOL] = v[LS_LEGSCOL] = 0;
     v[LS_BAG] = index % 3 ? BAG_NONE : BAG_FANNY;
   }
   if (climate == 3) {
-    if (v[LS_TOP] != TOP_TANK && v[LS_TOP] != TOP_SHIRT) v[LS_TOP] = TOP_TEE;
-    if (v[LS_HAT] == HAT_BEANIE) v[LS_HAT] = HAT_NONE;
-    if (index % 3 == 0) v[LS_LEGS] = LEGS_SHORTS;
+    if (warm || v[LS_TOP] == TOP_KNIT || v[LS_TOP] == TOP_HOODIE) v[LS_TOP] = index % 2 ? TOP_SHIRT : TOP_TEE;
+    if (v[LS_HAT] == HAT_BEANIE) v[LS_HAT] = HAT_CAP;
+    if (index % 5 == 3) v[LS_LEGS] = LEGS_SHORTS;
   }
   return k;
 }
 
-static void pyFarLimb(Mesh& m, const m4& a, float y0, float y1, float r0, float r1, uint32_t c) {
-  const PyRing r[] = {{y1, r1, r1, r1}, {y0, r0, r0, r0}};
-  pyLoft(m, a, r, 2, 9, 5, M_FLAT, c);
+static const PyShape& pyShapeOf(int index) { return pyCasts[index % pyCastN].shape; }
+static m4 pyShapeScale(const PyShape& k, int pose) {
+  bool fixed = pose == 1 || pose == 2 || pose == 6 || pose >= 14;
+  return scaleM({fixed ? lerp(1, k.wide, .35f) : k.wide, fixed ? 1 : k.tall, fixed ? lerp(1, k.wide, .35f) : k.wide});
 }
 
-static GpuMesh pyFarBake(const Look& look, const PyJ& j) {
+static void pyFarLimb(Mesh& m, const m4& a, float y0, float y1, float r0, float r1, uint32_t c) {
+  const PyRing r[] = {{y1, r1, r1, r1}, {y0, r0, r0, r0}};
+  pyLoft(m, a, r, 2, 9, 5, M_CLOTH, c);
+}
+
+static GpuMesh pyFarBake(const Look& look, const PyJ& j, const PyCast& cast) {
   Mesh m;
-  PyDress d{look, 1};
+  float belly = cast.shape.belly;
+  PyDress d{look, 2, belly, cast.head, cast.garb, true};
   m4 grown = scaleM({pyK, pyK, pyK}) * pyBuildScale(look);
-  uint32_t top = d.colour(LS_TOPCOL), legs = d.colour(LS_LEGSCOL), skin = d.colour(LS_SKIN), hair = d.pick(LS_HAIR) ? d.colour(LS_HAIRCOL) : skin;
-  int kind = d.pick(LS_TOP), style = d.pick(LS_HAIR), hat = d.pick(LS_HAT);
-  bool bare = kind == TOP_TEE || kind == TOP_TANK, capped = hat && hat != HAT_HEADPHONES;
+  uint32_t top = d.colour(LS_TOPCOL), legs = d.colour(LS_LEGSCOL), skin = d.colour(LS_SKIN);
+  int kind = d.pick(LS_TOP), hat = d.pick(LS_HAT);
+  bool bare = kind == TOP_TEE || kind == TOP_TANK, capped = hat && hat != HAT_HEADPHONES && hat != HAT_HEADBAND;
   float bulk = kind == TOP_PUFFER ? .02f : pySleeve(kind) * .6f;
-  const PyRing torso[] = {{-.10f, .150f, .10f, .11f}, {-.04f, .165f + bulk, .115f + bulk, .12f + bulk}, {.16f, .155f + bulk, .115f + bulk, .10f + bulk}, {.40f, .182f + bulk, .110f + bulk, .112f + bulk}, {.49f, .125f, .075f, .085f}, {.56f, .052f, .05f, .056f}};
-  pyLoft(m, grown * j.m[PP_TORSO], torso, 6, 9, 6, M_FLAT, 1, [&](float, float y, v3) { return PySurface{0, y > .52f ? skin : y < -.08f ? legs : top, y < -.05f ? .8f : 1}; });
-  float full = style == HAIR_AFRO ? .045f : style == HAIR_CURLY ? .02f : style ? .008f : 0;
-  uint32_t crown = capped ? d.colour(LS_HATCOL) : hair;
-  const PyRing head[] = {{.03f, .025f, .06f, .03f}, {.08f, .056f, .084f, .064f}, {.15f, .070f, .088f, .092f}, {.205f, .076f + full, .089f + full * .5f, .102f + full}, {.265f + full * .6f, .055f + full, .062f + full, .075f + full}, {.285f + full, .01f, .01f, .01f}};
-  pyLoft(m, grown * j.m[PP_HEAD], head, 6, 9, 6, M_SKIN, 1, [&](float a, float y, v3) { return PySurface{0, y > .20f ? crown : sinf(a) < .1f && style && y > .07f ? hair : skin, y < .05f ? .7f : 1}; });
-  if (style >= HAIR_BOB && style <= HAIR_PONYTAIL) pyFarLimb(m, grown * j.m[PP_HEAD] * translate({0, 0, .075f}), .20f, style == HAIR_BOB ? .03f : -.12f, .055f, .045f, hair);
+  const PyRing torso[] = {{-.10f, .150f, .10f, .11f}, {-.04f, .165f + bulk, .115f + bulk, .12f + bulk}, {.12f, .155f + bulk + belly * .5f, .115f + bulk + belly, .10f + bulk}, {.38f, .186f + bulk, .112f + bulk, .114f + bulk}, {.455f, .176f + bulk, .088f, .098f}, {.515f, .090f, .062f, .075f}, {.522f, .056f, .050f, .056f}, {.60f, .050f, .048f, .054f}};
+  pyLoft(m, grown * j.m[PP_TORSO], torso, 8, 9, 6, M_CLOTH, .92f, [&](float, float y, v3) { return PySurface{0, y > .52f ? skin : top, y < -.05f ? .8f : 1}; });
+  {
+    m4 at = grown * j.m[PP_HEAD];
+    pyHeadSkin(m, at, d);
+    pyMane(m, at, d);
+    if (capped) {
+      float brim = hat == HAT_BUCKET ? .04f : .004f;
+      const PyRing crown[] = {{.186f, .086f + brim, .102f + brim, .112f + brim}, {.215f, .088f, .102f, .114f}, {.268f, .070f, .082f, .094f}, {.300f, .012f, .012f, .012f}};
+      pyLoft(m, at, crown, 4, 9, 7, M_CLOTH, d.colour(LS_HATCOL));
+    }
+    for (float q : {-1.f, 1.f}) {
+      uint32_t i = (uint32_t)m.v.size();
+      for (v3 p : {v3{q * .0325f - .0085f, .154f, -.0835f}, v3{q * .0325f - .0070f, .166f, -.0850f}, v3{q * .0325f + .0070f, .166f, -.0850f}, v3{q * .0325f + .0085f, .154f, -.0835f}}) m.vert(mulP(at, p), norm(mulD(at, v3{0, .1f, -1})), M_SKIN, rgb(62, 44, 38), {0, 0});
+      m.tri(i, i + 1, i + 2);
+      m.tri(i, i + 2, i + 3);
+    }
+  }
   if (d.pick(LS_BAG) == BAG_BACKPACK) pyFarLimb(m, grown * j.m[PP_TORSO] * translate({0, 0, .17f}), .44f, .02f, .09f, .12f, d.colour(LS_BAGCOL));
+  if (kind == TOP_RAIN || d.garb & GB_SKIRT) {
+    const PyRing skirt[] = {{d.garb & GB_LONG ? -.55f : -.33f, d.garb & GB_LONG ? .262f : .228f, d.garb & GB_LONG ? .310f : .235f, d.garb & GB_LONG ? .260f : .200f}, {.04f, .180f, .135f, .138f}};
+    pyLoft(m, grown * pyCoatAt(j), skirt, 2, 9, 7, M_CLOTH, shade(kind == TOP_RAIN ? top : legs, .94f));
+  }
   for (int s = 0; s < 2; s++) {
     float e = pyLegEase(d.pick(LS_LEGS));
     uint32_t shin = d.pick(LS_LEGS) == LEGS_SHORTS ? skin : legs, lower = bare ? skin : top;
@@ -1146,9 +2172,24 @@ static GpuMesh pyFarBake(const Look& look, const PyJ& j) {
     const PyRing sleeve[] = {{-.29f, .042f + bulk, .042f + bulk, .042f + bulk}, {-.02f, .050f + bulk, .054f + bulk, .054f + bulk}, {.035f, .022f, .030f, .030f, s ? -.024f : .024f}};
     pyLoft(m, grown * j.m[PP_UAL + s], sleeve, 3, 9, 5, M_FLAT, top);
     pyFarLimb(m, grown * j.m[PP_FAL + s], .01f, -.25f, .041f + bulk, .027f + bulk, lower);
-    pyFarLimb(m, grown * j.m[PP_FAL + s], -.25f, -.42f, .030f, .018f, skin);
+    pyFarLimb(m, grown * j.m[PP_FAL + s], -.24f, -.43f, .040f, .026f, skin);
   }
+  if (j.held) pyHeld(m, grown * j.m[PP_FAL + 1] * translate({0, -.238f, 0}), cast.hold, 4);
   return rdUpload(m);
+}
+
+static const int pyGuitar = 27 + 100;
+
+static void pyGuitarBake(Mesh& m, const m4& S) {
+  m4 at = S * translate({.03f, 1.07f, -.235f}) * rotZ(1.18f) * rotX(-.08f);
+  const PyRing body[] = {{-.235f, .03f, .040f, .040f}, {-.225f, .095f, .046f, .046f}, {-.15f, .150f, .048f, .048f}, {-.06f, .138f, .048f, .048f}, {.02f, .098f, .046f, .046f}, {.10f, .116f, .046f, .046f}, {.17f, .100f, .044f, .044f}, {.205f, .03f, .040f, .040f}};
+  pyLoft(m, at, body, 8, .03f, 22, M_WOOD, .45f, [&](float a, float y, v3 p) { bool front = sinf(a) > .55f; return PySurface{0, front ? rgb(206, 148, 84) : rgb(112, 58, 34), 1}; });
+  pyBall(m, at, {0, .045f, -.046f}, {.036f, .036f, .006f}, 14, M_FLAT, rgb(30, 20, 16));
+  pyRod(m, at, {0, .16f, -.050f}, {0, .60f, -.050f}, .023f, .020f, 6, M_WOOD, rgb(76, 46, 30), .5f);
+  pyRod(m, at, {0, .60f, -.046f}, {0, .72f, -.030f}, .030f, .034f, 6, M_WOOD, rgb(60, 36, 26), .4f);
+  pyRod(m, at, {-.045f, -.115f, -.052f}, {.045f, -.115f, -.052f}, .009f, .009f, 6, M_WOOD, rgb(50, 30, 22));
+  for (float q : {-.010f, 0.f, .010f}) pyRod(m, at, {q, -.11f, -.062f}, {q, .60f, -.066f}, .0012f, .0012f, 3, M_CHROME, rgb(210, 200, 180));
+  for (int i = 0; i < 6; i++) pyBall(m, at, {i & 1 ? .040f : -.040f, .63f + .03f * (i / 2), -.036f}, {.009f, .006f, .006f}, 6, M_CHROME, rgb(210, 206, 196));
 }
 
 static int pyPropMount(int pose) { return pose == 9 ? PP_FAL : pose == 10 ? PP_FAR : -1; }
@@ -1182,7 +2223,17 @@ static GpuMesh pyPropBake(int pose, bool odd) {
 }
 
 static void pyPropDraw(int pose, bool odd, const m4& root, const PyJ& j) {
-  static GpuMesh cache[5][2];
+  static GpuMesh cache[5][2], guitar;
+  if (pose == pyGuitar) {
+    if (!guitar) {
+      Mesh m;
+      pyGuitarBake(m, scaleM({pyK, pyK, pyK}));
+      guitar = rdUpload(m);
+    }
+    rdDrawAt(guitar, root * scaleM({1 / pyK, 1 / pyK, 1 / pyK}));
+    return;
+  }
+  if (pose == 27) pose = 8;
   if (pose < 8 || pose > 12) return;
   GpuMesh& prop = cache[pose - 8][odd];
   if (!prop) prop = pyPropBake(pose, odd);
@@ -1190,7 +2241,36 @@ static void pyPropDraw(int pose, bool odd, const m4& root, const PyJ& j) {
   rdDrawAt(prop, root * (mount < 0 ? mIdent() : j.m[mount]) * scaleM({1 / pyK, 1 / pyK, 1 / pyK}));
 }
 
-static const int pyWardrobe = 28, pyNearMax = 10, pyFarMax = 224, pyPoseMax = 21;
+static void pyPramDraw(const m4& root) {
+  static GpuMesh pram;
+  if (!pram) {
+    Mesh m;
+    m4 S = scaleM({pyK, pyK, pyK});
+    uint32_t c = rgb(44, 66, 78), steel = rgb(176, 176, 180);
+    m4 tub = S * translate({0, .62f, -.86f}) * rotX(PI / 2);
+    const PyRing body[] = {{-.36f, .10f, .06f, .10f}, {-.33f, .19f, .10f, .20f}, {.0f, .21f, .11f, .22f}, {.30f, .20f, .10f, .21f}, {.35f, .10f, .06f, .10f}};
+    pyLoft(m, tub, body, 5, 9, 12, M_CLOTH, c, .8f);
+    const PyRing hood[] = {{.66f, .20f, .02f, .24f, 0, -.66f}, {.80f, .205f, .06f, .25f, 0, -.70f}, {.93f, .17f, .08f, .19f, 0, -.72f}, {.99f, .04f, .03f, .05f, 0, -.72f}};
+    pyLoft(m, S, hood, 4, 9, 12, M_CLOTH, shade(c, 1.15f));
+    for (float s : {-1.f, 1.f}) {
+      const v3 bar[] = {{s * .20f, .60f, -.70f}, {s * .20f, .86f, -.50f}, {s * .18f, 1.01f, -.42f}};
+      const float w[] = {.010f, .010f, .010f};
+      pySweep(m, S, bar, w, 3, 4, M_CHROME, steel);
+      pyRod(m, S, {s * .20f, .52f, -.66f}, {s * .21f, .16f, -1.14f}, .010f, .010f, 4, M_CHROME, steel);
+      pyRod(m, S, {s * .20f, .52f, -1.06f}, {s * .21f, .16f, -.58f}, .010f, .010f, 4, M_CHROME, steel);
+      for (float z : {-1.14f, -.58f}) {
+        m4 hub = S * translate({s * .235f, .16f, z}) * rotZ(PI / 2);
+        const PyRing tyre[] = {{-.018f, .13f, .13f, .13f}, {-.018f, .16f, .16f, .16f}, {.018f, .16f, .16f, .16f}, {.018f, .13f, .13f, .13f}, {.004f, .02f, .02f, .02f}};
+        pyLoft(m, hub, tyre, 5, 9, 12, M_RUBBER, rgb(40, 40, 42));
+      }
+    }
+    pyRod(m, S, {-.18f, 1.01f, -.42f}, {.18f, 1.01f, -.42f}, .014f, .014f, 6, M_RUBBER, rgb(50, 40, 34));
+    pram = rdUpload(m);
+  }
+  rdDrawAt(pram, root * scaleM({1 / pyK, 1 / pyK, 1 / pyK}));
+}
+
+static const int pyWardrobe = pyCastN, pyNearMax = 10, pyFarMax = 224, pyPoseMax = 30;
 
 static struct PyCrowd {
   struct Near { uint32_t key = 0; PyBody body{}; float used = -1; } near[pyNearMax];
@@ -1204,18 +2284,40 @@ static bool pyWalks(int pose) { return pose == 0 || pose == 11; }
 static float pyPosePhase(int pose, float phase, float seed) {
   switch (pose) {
     case 0: case 2: case 11: case 19: return phase;
-    case 7: case 8: return phase + gTime * 2 * PI * .95f;
+    case 7: case 8: case 27: return phase + gTime * 2 * PI * .95f;
+    case 28: return phase + gTime * 2 * PI * 1.7f;
     case 13: return gTime * 7 + phase;
     default: return gTime * .9f + seed;
   }
 }
 
-static void pyPersonPose(PyJ& j, int pose, float phase, float speed, float seed, bool odd) {
+static void pyPersonPose(PyJ& j, int pose, float phase, float speed, float seed, bool odd, const PyCast& cast, bool pram, bool live) {
+  const PyShape& shape = cast.shape;
   PyX x;
+  x.old = shape.old;
+  x.gait = .85f + .35f * fmodf(seed, 1);
+  x.limp = shape.limp;
+  x.bounce = shape.bounce;
   x.crouch = pose == 4 ? 1.f : .25f;
   x.wave = pose == 6 && odd;
   if (pose == 3) pyStandStill(j, seed);
   else pyPose(j, pose, phase, speed, x);
+  bool easy = pose == 0 || pose == 3;
+  j.held = easy && cast.hold && !pram && speed < 2.5f;
+  if (j.held && cast.hold <= HO_BREAD) {
+    float sip = live && cast.hold == HO_COFFEE ? smoothstep(.80f, .86f, fmodf(gTime * .07f + seed, 1)) * smoothstep(1, .94f, fmodf(gTime * .07f + seed, 1)) : 0;
+    pyArmIK(j, 1, lerp(v3{.13f, (cast.hold == HO_BREAD ? 1.10f : 1.19f) + .010f * cosf(2 * phase), -.27f}, v3{.075f, 1.47f, -.235f}, sip), {.8f, -1, .3f});
+    if (cast.hold == HO_BOOK && pose == 3) pyArmIK(j, 0, {-.045f, 1.17f, -.29f}, {-.8f, -1, .3f});
+  } else if (j.held && cast.hold == HO_CANE) pyArmIK(j, 1, {.27f, .90f, -.12f + (pose ? 0 : .13f * sinf(phase))}, {.5f, 0, 1});
+  else if (live && pose == 3 && !j.held) {
+    // talking with the hands, now and then
+    float t = fmodf(gTime * .11f + seed, 1), w = smoothstep(.10f, .18f, t) * smoothstep(.62f, .52f, t), beat = gTime * 4.2f + seed;
+    if (w > 0) for (int s = 0; s < 2; s++) if (s || odd) pyArmIK(j, s, lerp(mulP(j.m[PP_FAL + s], {0, -.33f, 0}), v3{(s ? 1 : -1) * (.21f + .05f * sinf(beat * .7f)), 1.12f + .07f * sinf(beat + s * 1.9f), -.31f}, w), {s ? .8f : -.8f, -1, .3f});
+  }
+  m4 k = pyShapeScale(shape, pose);
+  j.m[PP_HEAD] = j.m[PP_HEAD] * translate({0, -.026f, .004f}) * scaleM({shape.head / k.m[0], shape.head / k.m[5], shape.head / k.m[10]});
+  if (pram)
+    for (int s = 0; s < 2; s++) pyArmIK(j, s, {s ? .13f : -.13f, 1.05f, -.40f}, {s ? .8f : -.8f, -1, .3f});
 }
 
 void personDraw(const m4& root, int look, float phase, float speed, int pose) {
@@ -1227,12 +2329,16 @@ void personDraw(const m4& root, int look, float phase, float speed, int pose) {
   bool shadow = gPass != PS_MAIN;
   uint32_t h = hash2(look <= -100 ? look : look & 0xffff, 77);
   int flags = look <= -100 ? 0 : look, index = look <= -100 ? (-look - 100) % pyWardrobe : (int)((h >> 3) % (uint32_t)pyWardrobe);
-  int climate = flags & (1 << 17) ? 2 : (flags & (1 << 16)) || gWorld.tempC < 7 ? 1 : gWorld.tempC > 23 ? 3 : 0;
+  int climate = flags & (1 << 17) ? 2 : (flags & (1 << 16)) || gWorld.tempC < 11 ? 1 : gWorld.tempC > 23 ? 3 : 0;
   if (pose < 0 || pose >= pyPoseMax || (pose == 0 && speed < .15f)) pose = 3;
   bool odd = (h >> 20) & 1;
   float seed = (h & 1023) * .1f, size = .965f + ((h >> 8) & 255) / 255.f * .06f, turn = pyPosePhase(pose, phase, seed), pace = pyWalks(pose) && speed < 2.5f ? 1.42f : speed;
-  m4 M = root * scaleM({size, size, size});
+  const PyCast& cast = pyCasts[index];
+  const PyShape& shape = cast.shape;
+  m4 M = root * scaleM({size, size, size}) * pyShapeScale(shape, pose);
   uint32_t outfit = 1u | (uint32_t)index << 1 | (uint32_t)climate << 6;
+  bool pram = pose == 0 && speed < 1.9f && look > -100 && (index == 3 || index == 8 || index == 24);
+  if (pram && d < 60) pyPramDraw(root);
   if (d < (shadow ? 7.f : 13.f)) {
     PyCrowd::Near* slot = &pyCrowd.near[0];
     for (PyCrowd::Near& n : pyCrowd.near) {
@@ -1240,18 +2346,26 @@ void personDraw(const m4& root, int look, float phase, float speed, int pose) {
       if (n.used < slot->used) slot = &n;
     }
     bool stale = slot->key != outfit;
-    if (stale && pyCrowd.budget == 3 && !shadow && slot->used < gTime) {
+    if (stale && pyHeadReady(cast.head) && pyCrowd.budget == 3 && !shadow && slot->used < gTime) {
       pyCrowd.budget = 0;
       if (slot->key) pyBodyFree(slot->body);
-      slot->body = pyBodyBuild(pyCrowdLook(index, climate), 1);
+      slot->body = pyBodyBuild(pyCrowdLook(index, climate), 1, &cast);
       slot->key = outfit;
       stale = false;
     }
     if (!stale) {
       PyJ j;
       slot->used = gTime;
-      pyPersonPose(j, pose, turn, pace, seed, odd);
-      pyBodyDraw(slot->body, pyCrowdLook(index, climate), M, j, pyDamp());
+      const float hy = pyHY, hp = pyHP;
+      v3 to = gPl.p - p, ahead = mulD(root, {0, 0, -1});
+      float off = wrapPi(yawOf(to) - yawOf(ahead)), notice = root.m[5] > .5f && pose != 12 ? smoothstep(6.5f, 3.5f, len(to)) * smoothstep(1.9f, 1.2f, fabsf(off)) : 0;
+      pyHY = lerp(.22f * sinf(gTime * .37f + seed), clampf(off, -1.0f, 1.0f), notice);
+      pyHP = lerp(.05f * sinf(gTime * .51f + seed) - (cast.hold == HO_BOOK || cast.hold == HO_PHONE ? .22f * (pose == 0 || pose == 3) : 0), .02f, notice);
+      j.gazeYaw = clampf(off - pyHY, -.3f, .3f) * notice;
+      pyPersonPose(j, pose, turn, pace, seed, odd, cast, pram, true);
+      pyHY = hy;
+      pyHP = hp;
+      pyBodyDraw(slot->body, pyCrowdLook(index, climate), M, j, pyDamp(), seed);
       pyPropDraw(pose, odd, M, j);
       if (!shadow && gWorld.tempC < 5 && fmodf(gTime * .31f + seed, 1) < .02f) {
         v3 f = mulD(root, {0, 0, -1});
@@ -1260,28 +2374,28 @@ void personDraw(const m4& root, int look, float phase, float speed, int pose) {
       return;
     }
   }
-  int frames = pyWalks(pose) || pose == 2 || pose == 19 ? 16 : pose == 7 || pose == 8 || pose == 13 ? 8 : 1;
+  int frames = pyWalks(pose) || pose == 2 || pose == 19 ? 16 : pose == 7 || pose == 8 || pose == 13 || pose == 21 || pose == 25 || pose >= 27 ? 8 : 1;
   float cycle = turn / (2 * PI);
   int frame = (int)((cycle - floorf(cycle)) * frames) % frames;
-  uint32_t key = outfit | (uint32_t)pose << 8 | (uint32_t)frame << 13 | (uint32_t)odd << 17 | (uint32_t)(speed > 2.5f) << 18;
+  uint32_t key = outfit | (uint32_t)pose << 8 | (uint32_t)frame << 13 | (uint32_t)odd << 17 | (uint32_t)(speed > 2.5f) << 18 | (uint32_t)pram << 19;
   PyCrowd::Far* slot = &pyCrowd.far[0];
   for (PyCrowd::Far& f : pyCrowd.far) {
     if (f.key == key) { slot = &f; break; }
     if (f.used < slot->used) slot = &f;
   }
   if (slot->key != key) {
-    if (pyCrowd.budget <= 0 || slot->used >= gTime) return;
+    if (pyCrowd.budget <= 0 || slot->used >= gTime || !pyHeadReady(cast.head)) return;
     pyCrowd.budget--;
     PyJ j;
-    pyPersonPose(j, pose, 2 * PI * frame / frames, pyWalks(pose) ? (speed > 2.5f ? 3.4f : 1.42f) : speed, seed, odd);
+    pyPersonPose(j, pose, 2 * PI * frame / frames, pyWalks(pose) ? (speed > 2.5f ? 3.4f : 1.42f) : speed, seed, odd, cast, pram, false);
     if (slot->mesh) rdFree(slot->mesh);
-    slot->mesh = pyFarBake(pyCrowdLook(index, climate), j);
+    slot->mesh = pyFarBake(pyCrowdLook(index, climate), j, cast);
     slot->key = key;
   }
   slot->used = gTime;
-  if (pose >= 8 && pose <= 12) {
+  if ((pose >= 8 && pose <= 12) || pose == 27) {
     PyJ j;
-    pyPersonPose(j, pose, turn, pace, seed, odd);
+    pyPersonPose(j, pose, turn, pace, seed, odd, cast, false, false);
     pyPropDraw(pose, odd, M, j);
   }
   rdDrawAt(slot->mesh, M * scaleM({1 / pyK, 1 / pyK, 1 / pyK}), pyDamp());
@@ -1291,7 +2405,7 @@ static struct PyState{
   bool gnd=true,grind=false,slide=false,actWas=false,init=false; float crouch=0,hold=0,airT=0,coy=0,push=-1,lean=0,pitch=0,roll=0,yOff=0,phase=0,bail=0,bailDir=1,spin=0,popT=9,cool=0,wob=0,land=0,gYaw=0,topY=0,pushRun=0;
   int trick=0,queued=0; float tT=0; bool popped=false; Rail rail{}; float rs=0,rdir=1,gTick=0; v3 board{}; float boardYaw=0;
   float yr=0,relT=9,pslide=0,camR=0,drift=0; float base=0; int mult=0; char txt[64]=""; float bank=0; v3 safe[2]{}; float safeT=0; int lastMode=-1; float vyaw=0,vlean=0;
-  float ry=0,jb=0,jh=0,airK=0; bool eat=false,held=false; float vy=0,man=0,manT=0,sq=0,sqv=0,carve=0,carveT=0,bump=0,slipT=0,brT=0; int step=0; bool manOn=false; float still=0,idle=0,idT=0,idYaw=0,idUp=0,la=0,lav=0,zoom=1,ceil=99,hy=0,hp=0,shk=0; v3 fv{},ev{},eye{}; int lm=-1; float cy=0,cp=.14f,cd=3.2f,lookT=9,fov=1,ray=99; v3 foc{}; int tick=0; float sprint=0,breath=0; } pyS;
+  float ry=0,jb=0,jh=0,airK=0; bool eat=false,held=false; float vy=0,man=0,manT=0,sq=0,sqv=0,carve=0,carveT=0,bump=0,slipT=0,brT=0; int step=0; bool manOn=false; float still=0,idle=0,idT=0,idYaw=0,idUp=0,la=0,lav=0,zoom=1,ceil=99,hy=0,hp=0,shk=0; v3 fv{},ev{},eye{}; int lm=-1; float cy=0,cp=.14f,cd=3.2f,lookT=9,fov=1,ray=99; v3 foc{}; int tick=0; float sprint=0,breath=0,fyaw=0,flean=0,fast=0,fturn=0; } pyS;
 
 static void pyShow(float t){ if(pyS.mult>1)snprintf(gTrick,64,"%s  x%d",pyS.txt,pyS.mult);else snprintf(gTrick,64,"%s",pyS.txt); gTrickT=t; }
 static void pyAdd(const char*n,float pts){ size_t a=strlen(pyS.txt),b=strlen(n); if(a+b+4>52){const char*c=strstr(pyS.txt," + ");if(c&&a>20){char tmp[64];snprintf(tmp,64,"%s",c+3);while(strlen(tmp)+b+8>52&&(c=strstr(tmp," + ")))memmove(tmp,c+3,strlen(c+3)+1);snprintf(pyS.txt,64,"..%.44s",tmp);}else pyS.txt[0]=0;}
@@ -1406,7 +2520,7 @@ static void pyCamera(float dt){ PyState&S=pyS; bool foot=gPl.mode==MD_FOOT,veh=g
 static void pyLife(float dt){ PyState&S=pyS; S.sqv+=(-150*S.sq-15*S.sqv)*dt; S.sq=clampf(S.sq+S.sqv*dt,-.25f,.75f); S.bump*=expf(-dt*9); bool sk=gPl.mode==MD_SKATE; float as=fabsf(gPl.speed);
   if(gPl.mode!=MD_VEHICLE){ if(!sk){gFeel=Feel{};} gFeel.kind=-1; gFeel.speed=sk?gPl.speed:0; gFeel.ground=sk&&(S.gnd||S.grind)&&S.bail<=0; gFeel.rpm=sk?saturate(as/12):0; gFeel.load=S.push>.27f&&S.push<.55f?1.f:0; gFeel.steer=clampf(S.yr/3.3f,-1,1); gFeel.bump=S.bump; if(!S.gnd&&!S.grind)gFeel.slip=0; }
   if(!sk||!S.gnd||S.bail>0){for(int e=0;e<2;e++)fxSkid(62+e,gPl.p,.05f,0);}
-  float hy=clampf(wrapPi(S.cy-gPl.yaw),-1.05f,1.05f)*(as<3?1.f:.5f),hp=clampf(S.cp-.14f,-.3f,.35f)*.5f; if(fabsf(wrapPi(S.cy-gPl.yaw))>2.2f)hy=.25f*sinf(gTime*.4f); hy+=as<.3f?.16f*sinf(gTime*.37f)*sinf(gTime*.83f+1):0; S.hy+=(hy-S.hy)*(1-expf(-dt*4.5f)); S.hp+=(hp-S.hp)*(1-expf(-dt*4));
+  float hy=clampf(wrapPi(S.cy-gPl.yaw),-1.05f,1.05f)*(as<3?1.f:.5f),hp=clampf(S.cp-.14f,-.3f,.35f)*.5f; if(fabsf(wrapPi(S.cy-gPl.yaw))>2.2f)hy=.25f*sinf(gTime*.4f); hy+=as<.3f?.16f*sinf(gTime*.37f)*sinf(gTime*.83f+1):0; { float yr=clampf(wrapPi(gPl.yaw-S.fyaw)/std::max(dt,1e-4f),-6,6); S.fyaw=gPl.yaw; S.fturn+=(yr-S.fturn)*(1-expf(-dt*9)); S.flean+=(clampf(S.fturn*as*.030f,-.24f,.24f)-S.flean)*(1-expf(-dt*8)); S.fast+=(as-S.fast)*(1-expf(-dt*4.5f)); if(gPl.mode==MD_FOOT)hy=clampf(hy+S.fturn*.11f,-1.1f,1.1f); } S.hy+=(hy-S.hy)*(1-expf(-dt*4.5f)); S.hp+=(hp-S.hp)*(1-expf(-dt*4));
   if(gWorld.tempC<5){ float&bt=S.breath; bt+=dt*(1+saturate(as/5)*1.2f); if(bt>3.0f&&!gCamMode){bt=0;int k=gPl.mode==MD_VEHICLE?vehKind(gPl.veh):0;if(k<=VK_MOTORBIKE){v3 f=yawFwd(gPl.yaw+S.hy);fxEmit(FX_BREATH,gPl.p+v3{0,1.62f,0}+f*.18f,f*.5f+gPl.v*.75f+v3{0,.12f,0},1);}} } }
 
 void playerStep(float dt){ PyState&S=pyS; if(!S.init)playerInit(gPl.p,gPl.yaw); if(gTrickT>0)gTrickT=std::max(0.f,gTrickT-dt); gPerk.mate=std::max(0.f,gPerk.mate-dt); gPerk.beer=std::max(0.f,gPerk.beer-dt);
@@ -1418,12 +2532,20 @@ void playerStep(float dt){ PyState&S=pyS; if(!S.init)playerInit(gPl.p,gPl.yaw); 
   S.yOff*=expf(-dt*13); if(fabsf(S.yOff)>1.2f)S.yOff=0; S.gYaw+=((S.grind&&S.slide?1.35f:S.pslide*1.1f)-S.gYaw)*(1-expf(-dt*11)); pyLife(dt); pyCamera(dt); }
 
 static void playerDrawLook(){ pyInitMeshes(); PyJ J; PyX X; pyHY=.12f*sinf(gTime*.5f); pyHP=.03f*sinf(gTime*.8f); pyPose(J,3,0,0,X); pyDrawMe(trs(lookSpot(),gPl.yaw,0,0,{1,1,1}),J); }
-void playerDraw(){ if(gState==GS_LOOK){playerDrawLook();return;} if(gPl.mode==MD_RIDE_U8)return; pyInitMeshes(); if(gCamMode&&gPass==PS_MAIN)return; pyHY=pyHP=0;
+static int pyMoodOf() {
+  const PyState& S = pyS;
+  if (S.bail > 0 || S.land > .42f) return MOOD_WINCE;
+  if (!S.gnd && !S.grind && S.airT > .12f) return MOOD_JOY;
+  if (gTrickT > .3f && S.mult > 0) return MOOD_JOY;
+  if (S.grind || (S.push > .15f && S.push < .75f) || S.crouch > .5f || (gPl.mode == MD_FOOT && gPl.speed > 5.6f)) return MOOD_EFFORT;
+  return fabsf(gPl.speed) < 1.6f && (fabsf(S.hy) > .45f || fmodf(S.still, 17) > 12) ? MOOD_CURIOUS : MOOD_CALM;
+}
+void playerDraw(){ pyMoodNow=gState==GS_LOOK?(fmodf(gTime,8)>6?MOOD_JOY:MOOD_CALM):pyMoodOf(); if(gState==GS_LOOK){playerDrawLook();return;} if(gPl.mode==MD_RIDE_U8)return; pyInitMeshes(); if(gCamMode&&gPass==PS_MAIN)return; pyHY=pyHP=0;
   PyState&S=pyS; PyJ J; PyX X; m4 bs=scaleM({1/pyK,1/pyK,1/pyK}); v3 p=gPl.p; p.y+=S.yOff; if(gPl.mode!=MD_VEHICLE&&S.bail<=0){pyHY=S.hy;pyHP=S.hp;}
   if(gPl.mode==MD_VEHICLE){ int k=vehKind(gPl.veh); if(k>VK_MOTORBIKE)return; X.stand=k==VK_ESCOOTER; X.seat=k==VK_VESPA?.80f:k==VK_MOTORBIKE?.84f:.94f; float zo=k==VK_VESPA?.12f:k==VK_MOTORBIKE?.16f:0; if(zo>0){X.pedal=false;X.hdy=.13f;X.hdz=k==VK_VESPA?.18f:.22f;X.tilt=k==VK_VESPA?.06f:.16f;} bool ped=k<=VK_CARGO; X.axle=k==VK_CARGO?.475f:.125f; pyHY=clampf(S.hy*.45f+vehLookAhead(gPl.veh)*1.25f,-1.f,1.f); pyHP=S.hp*.5f; pyPose(J,2,ped?vehCrank(gPl.veh):0,ped?std::min(3.f,fabsf(gPl.speed)):0,X); pyDrawMe(vehTrickM(gPl.veh)*trs(p,gPl.yaw,S.pitch,vehCamRoll(gPl.veh)/.32f,{1,1,1})*translate({0,0,zo}),J); return; }
   if(len(p+v3{0,1.4f,0}-gCam.eye)<.5f)return;
-  if(gPl.mode==MD_FOOT){ bool air=!S.gnd&&S.airT>.08f; if(!air&&gPl.speed<2.5f&&std::max(S.land,S.crouch)>.3f){X.crouch=std::max(S.land,S.crouch);pyPose(J,4,0,0,X);} else pyPose(J,air?5:gPl.speed>.12f?0:3,gPl.speed>.12f?S.phase:0,gPl.speed,X); pyDrawMe(trs(p,gPl.yaw,0,0,{1,1,1}),J);
-    m4 B=J.m[PP_TORSO]*translate({0,.20f,gLook.v[LS_BAG]==BAG_BACKPACK?.315f:.185f})*rotZ(.5f)*rotX(PI/2)*translate({0,-.05f,0}); rdDrawAt(pyMe.board,trs(p,gPl.yaw,0,0,{1,1,1})*B*bs); return; }
+  if(gPl.mode==MD_FOOT){ bool air=!S.gnd&&S.airT>.08f; if(!air&&gPl.speed<2.5f&&std::max(S.land,S.crouch)>.3f){X.crouch=std::max(S.land,S.crouch);pyPose(J,4,0,0,X);} else pyPose(J,air?5:gPl.speed>.12f?0:3,gPl.speed>.12f?S.phase:0,gPl.speed,X); float sq=air?-.05f*saturate(fabsf(gPl.v.y)*.2f):.10f*saturate(S.land); if(!air&&gPl.speed<=.12f&&S.still>0)pyIdleLife(J,S.still); m4 R0=trs(p,gPl.yaw,air?0:clampf((S.fast-gPl.speed)*.060f,-.20f,.16f),air?0:S.flean,{1+sq,1-sq,1+sq}); pyDrawMe(R0,J);
+    m4 B=J.m[PP_TORSO]*translate({0,.20f,gLook.v[LS_BAG]==BAG_BACKPACK?.315f:.205f})*rotZ(.5f)*rotX(PI/2)*translate({0,-.05f,0}); rdDrawAt(pyMe.board,R0*B*bs); return; }
   if(S.bail>0){ float t=1-S.bail,fall=smoothstep(0,.3f,t)*(1-smoothstep(.72f,1,t)),tum=smoothstep(0,.55f,t); X.crouch=.4f+.5f*sinf(PI*t); X.air=1; X.wob=1.6f*fall; pyPose(J,1,0,0,X); float roll=gPl.speed>1.5f||t<.6f?tum*2*PI:2*PI; 
     m4 R=translate(p+v3{0,.28f*fall,0})*rotY(gPl.yaw)*translate({0,.45f,0})*rotX(-S.bailDir*tum*2*PI)*rotZ(fall*.9f)*translate({0,-.45f-.10f*(1-fall),0}); pyDrawMe(R,J); rdDrawAt(pyMe.board,trs(S.board,S.boardYaw,0,PI*smoothstep(.1f,.4f,t)*(1-smoothstep(.8f,1,t)),{1,1,1})*translate({0,0,0})*bs); return; }
   bool air=!S.gnd&&!S.grind; float at=air?saturate(S.airT/.12f):0; float t=S.trick?S.tT:0,fl=smoothstep(0,1,t),h=S.trick&&S.trick!=4?sinf(PI*t):0;
