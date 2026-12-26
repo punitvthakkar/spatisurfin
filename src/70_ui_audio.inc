@@ -631,7 +631,7 @@ static void menuDraw(){
   auto flushAs=[&](int from,float alpha,v2 shift){ uiFade(from,alpha); if(shift.x!=0||shift.y!=0)uiXf(from,{0,0},0,1,shift); };
   int from=uiN; v2 rise{0,(1-ease)*18*s};
   uiShadow(f.railX,16*s,f.railW,gH-32*s,22*s,22*s,.35f); uiPanel(f.railX,16*s,f.railW,gH-32*s,22*s,mnuGlass); uiShadow(f.x,f.y,f.w,f.h,22*s,22*s,.35f); uiPanel(f.x,f.y,f.w,f.h,22*s,mnuGlass);
-  if(!f.compact)menuTextMid(f.railX+20*s,46*s,20*s,mnuText,"Späti Surfin",0,f.railW-32*s,true);
+  if(!f.compact)menuTextMid(f.railX+20*s,46*s,20*s,mnuText,"Spätisurfintin",0,f.railW-32*s,true);
   if(m.section!=MS_YOU)menuTextMid(f.innerX,f.y+34*s,28*s,mnuText,mnuSections[m.section],0,f.innerW,true);
   if(m.scrollMax>1){ float room=f.bottom-f.top,bar=room*room/(room+m.scrollMax); uiPanel(f.x+f.w-9*s,f.top+(room-bar)*m.scroll/m.scrollMax,4*s,bar,2*s,rgba8(255,255,255,90)); }
   flushAs(from,ease,rise);

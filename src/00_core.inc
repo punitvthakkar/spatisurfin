@@ -2,6 +2,7 @@
 #include <unordered_map>
 #include <functional>
 #include <cstdint>
+#include <cstdarg>
 #include <cmath>
 #include <cstring>
 #include <cstdio>
@@ -92,7 +93,13 @@ enum Mat:uint8_t{ M_ASPHALT,M_COBBLE,M_MOSAIC,M_SLABS,M_GRAVEL,M_GRASS,M_PLASTER
   M_STONE,M_ROOF_TILE,M_ROOF_BITUMEN,M_CONCRETE,M_METAL,M_COPPER,M_BARK,M_WOOD,
   M_SIGNS=19,
   M_ASPHALT_WORN=20,M_STUCCO_DIRTY,M_GRANITE,M_PANEL,M_STEEL_PAINT,M_FABRIC,M_PLANKS,M_LEAFLITTER,M_TILES,M_FACADE_A,M_FACADE_B,M_PRODUCTS=31,
-  M_WINDOW=32,M_SHOPGLASS,M_CARPAINT,M_CARGLASS,M_CHROME,M_RUBBER,M_SKIN,M_CLOTH,M_LEAF,M_WATER,M_EMISSIVE,M_FLAT,M_BLADE,M_SAIL,M_HAIR };
+  M_WINDOW=32,M_SHOPGLASS,M_CARPAINT,M_CARGLASS,M_CHROME,M_RUBBER,M_SKIN,M_CLOTH,M_LEAF,M_WATER,M_EMISSIVE,M_FLAT,M_BLADE,M_SAIL,M_HAIR,M_RELIEF,M_CARVED,M_BRONZE };
+enum Relief:uint8_t{ RL_ACANTHUS,RL_COR_CAPITAL,RL_ION_CAPITAL,RL_EGG_DART,RL_DENTIL,RL_BEAD,RL_MEANDER,RL_LEAF_BAND,
+  RL_GARLAND,RL_SWAG,RL_ROSETTE,RL_CARTOUCHE,RL_EAGLE,RL_CROWN,RL_TROPHY,RL_CHERUB,
+  RL_VASE,RL_SCROLL,RL_SHELL,RL_MASK,RL_LION,RL_TRIGLYPH,RL_METOPE,RL_FIGURES,
+  RL_FIGURES2,RL_HORSES,RL_COFFER,RL_PANEL,RL_RUSTIC,RL_FLUTE,RL_SCALES,RL_ROUNDEL,
+  RL_BALUSTER,RL_IRON,RL_IRON_GATE,RL_LATTICE,RL_CREST,RL_FINIAL,RL_ANTEFIX,RL_PALMETTE,
+  RL_DOOR,RL_DOOR2,RL_SASH,RL_ARCH_FAN,RL_CONSOLE,RL_WREATH,RL_SUN,RL_STAR, RL_COUNT=64 };
 struct Vtx{ int16_t x,y,z; uint8_t mat,ao; int8_t nx,ny,nz,flags; uint16_t u,v; };
 struct VtxC{ Vtx a; uint32_t rgba; };
 static_assert(sizeof(VtxC)==20,"vtx");
@@ -100,7 +107,7 @@ struct Mesh{ std::vector<VtxC> v; std::vector<uint32_t> i; v3 org{0,0,0};
   uint32_t vert(v3 p,v3 n,uint8_t mat,uint32_t rgba,v2 uv,uint8_t ao=255,uint8_t flags=0){
     VtxC q; v3 l=p-org; auto s=[](float f){return (int16_t)lrintf(clampf(f*64,-32767,32767));};
     q.a.x=s(l.x);q.a.y=s(l.y);q.a.z=s(l.z);q.a.mat=mat;q.a.ao=ao;q.a.nx=(int8_t)lrintf(n.x*127);q.a.ny=(int8_t)lrintf(n.y*127);q.a.nz=(int8_t)lrintf(n.z*127);q.a.flags=(int8_t)flags;
-    float k=(mat==M_SIGNS||mat==M_PRODUCTS||mat==M_LEAF)?65535.f:256.f; q.a.u=(uint16_t)lrintf(clampf(uv.x*k,0,65535));q.a.v=(uint16_t)lrintf(clampf(uv.y*k,0,65535)); q.rgba=rgba; v.push_back(q); return (uint32_t)v.size()-1; }
+    float k=(mat==M_SIGNS||mat==M_PRODUCTS||mat==M_LEAF||mat==M_RELIEF)?65535.f:256.f; q.a.u=(uint16_t)lrintf(clampf(uv.x*k,0,65535));q.a.v=(uint16_t)lrintf(clampf(uv.y*k,0,65535)); q.rgba=rgba; v.push_back(q); return (uint32_t)v.size()-1; }
   void tri(uint32_t a,uint32_t b,uint32_t c){i.push_back(a);i.push_back(b);i.push_back(c);}
   void quad(v3 a,v3 b,v3 c,v3 d,uint8_t mat,uint32_t rgba,v2 uv0,v2 uv1,uint8_t ao=255){
     v3 n=norm(cross(c-a,d-b)); uint32_t k=vert(a,n,mat,rgba,uv0,ao);vert(b,n,mat,rgba,{uv1.x,uv0.y},ao);vert(c,n,mat,rgba,uv1,ao);vert(d,n,mat,rgba,{uv0.x,uv1.y},ao);tri(k,k+1,k+2);tri(k,k+2,k+3);}
@@ -186,6 +193,11 @@ void gameUse();
 extern char gPrompt[48];
 extern std::vector<uint8_t> gSpaetiSeen; extern int gSpaetiCount,gSpaetiFound; extern bool gSound; extern float gLoad;
 void appInit(); void appFrame(float dt); void appPause(); void appResume(); bool appShot(const char*name);
+inline void reliefUV(int c,v2&a,v2&b){float x=(c&7)*.125f,y=(c>>3)*.125f,e=1/1024.f;a={x+e,y+.125f-e};b={x+.125f-e,y+e};}
+inline void relief(Mesh&m,v3 a,v3 b,v3 c,v3 d,int cell,uint32_t col,uint8_t ao=255){v2 u,w;reliefUV(cell,u,w);m.quad(a,b,c,d,M_RELIEF,col,u,w,ao);}
+inline void reliefRow(Mesh&m,v3 a,v3 b,v3 c,v3 d,int cell,uint32_t col,int n,uint8_t ao=255){for(int i=0;i<n;i++){float s=(float)i/n,t=(float)(i+1)/n;relief(m,lerp(a,b,s),lerp(a,b,t),lerp(d,c,t),lerp(d,c,s),cell,col,ao);}}
+void statuePut(int kind,v3 foot,float yaw,float size,uint32_t tint); void statueClear(); void statueDraw(); void statueWait();
+void reliefBake(std::vector<uint32_t>&px,int n);
 inline void leafUV(int c,v2&a,v2&b){float x=(c&1)*.5f,y=(c>>1)*.5f,e=.002f;a={x+e,y+.5f-e};b={x+.5f-e,y+e};}
 inline void prodUV(int c,v2&a,v2&b){float x=(c&3)*.25f,y=(c>>2)*.25f,e=.001f;a={x+e,y+.25f-e};b={x+.25f-e,y+e};}
 bool citySpaetiDoor(int idx,v3&p,float&yaw);
@@ -246,6 +258,8 @@ bool inselNoGround(v2 p);
 void uferTile(Mesh&,v2 lo,v2 hi,v3 origin,int lod); void uferInit(); bool uferOwns(int bld); bool uferOwnsRoadside(v2 p);
 
 void vegInit(); void vegDraw();
+void lindenInit(); void lindenTile(Mesh&,v2 lo,v2 hi,v3 origin,int lod); bool lindenOwns(int bld); bool lindenOwnsRoadside(v2 p); void lindenDraw();
+void playInit(); bool playPrompt(); void playUse(); void playStep(float dt); void playDraw(); bool playBusy();
 void thfInit(); void thfTile(Mesh&,v2 lo,v2 hi,v3 origin,int lod); bool thfOwns(int bld); bool thfOwnsRoadside(v2 p); bool thfGarden(v2 p); void thfStep(float dt); void thfDraw();
 void tgwInit(); void tgwTile(Mesh&,v2 lo,v2 hi,v3 origin,int lod); bool tgwOwns(int bld); bool tgwOwnsRoadside(v2 p); void tgwStep(float dt); void tgwDraw();
 void tgeInit(); void tgeTile(Mesh&,v2 lo,v2 hi,v3 origin,int lod); bool tgeOwns(int bld); bool tgeOwnsRoadside(v2 p); void tgeStep(float dt); void tgeDraw();

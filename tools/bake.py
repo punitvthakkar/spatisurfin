@@ -2,7 +2,9 @@
 import json, math, struct, os, re, zlib
 from collections import defaultdict, Counter
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MAPS = [(52.5290, 13.4050, (52.5085, 13.3915, 52.5430, 13.4180), ['museum', 'alex_eberswalder']),
+# data/osm/*.json are Overpass extracts ("out geom"), not kept in the repo: linden = 52.5105,13.3735,52.5235,13.3935 and insel = 52.5100,13.4010,52.5165,13.4125 (Dec 2026, first so newer buildings win)
+WEST = (52.5115, 13.3750, 52.5228, 13.3915)   # map 0 only: the strip Brandenburger Tor - Unter den Linden
+MAPS = [(52.5290, 13.4050, (52.5085, 13.3915, 52.5430, 13.4180), ['insel', 'linden', 'museum', 'alex_eberswalder']),
         (52.4995, 13.4205, (52.4955, 13.4120, 52.5035, 13.4290), ['kreuzberg']),
         (52.4750, 13.4020, (52.4645, 13.3800, 52.4855, 13.4245), ['tempelhof']),
         (52.5140, 13.3555, (52.5068, 13.3300, 52.5212, 13.3810), ['tiergarten'])]
@@ -91,7 +93,9 @@ def bake(mid):
     lat0, lon0, (S, W, N, E), files = MAPS[mid]
     kx = 111320 * math.cos(math.radians(lat0))
     P = lambda la, lo: ((lo - lon0) * kx, -(la - lat0) * 110574)
-    lo = P(N, W); hi = P(S, E); clo = (lo[0] - 60, lo[1] - 60); chi = (hi[0] + 60, hi[1] + 60)
+    lo = P(N, W); hi = P(S, E)
+    zones = [(lo, hi)]
+    if mid == 0: zones.append((P(WEST[2], WEST[1]), P(WEST[0], WEST[3]))); lo = (zones[1][0][0], lo[1])
     els = {}
     for f in files:
         for e in json.load(open(f'{ROOT}/data/osm/{f}.json'))['elements']: els.setdefault((e['type'], e['id']), e)
@@ -101,7 +105,8 @@ def bake(mid):
         if s not in sidx: sidx[s] = len(strs); strs.extend(s.encode() + b'\0')
         return sidx[s]
     def put(p): k = len(pts); pts.extend(p); return k, len(p)
-    near = lambda p: any(clo[0] <= a[0] <= chi[0] and clo[1] <= a[1] <= chi[1] for a in p)
+    pad = [((a[0] - 60, a[1] - 60), (b[0] + 60, b[1] + 60)) for a, b in zones]
+    near = lambda p: any(a[0] <= q[0] <= b[0] and a[1] <= q[1] <= b[1] for q in p for a, b in pad)
     B, PT, R, A, ND = [], [], [], [], []
     usedpoly = set()
     def polys(e):   # -> [(outer, [inner...])]
@@ -123,7 +128,7 @@ def bake(mid):
         O = rings(o); I = rings(inn)
         return [(r, [h for h in I if inside(r, *h[0]) or inside(r, *h[len(h) // 2])]) for r in O]
     def node(p, k, name=None):
-        if lo[0] <= p[0] <= hi[0] and lo[1] <= p[1] <= hi[1]: ND.append((p[0], p[1], k, S_(name)))
+        if any(a[0] <= p[0] <= b[0] and a[1] <= p[1] <= b[1] for a, b in zones): ND.append((p[0], p[1], k, S_(name)))
     HW = dict(motorway=(0, 10), trunk=(0, 11), primary=(0, 11), secondary=(0, 10), tertiary=(0, 8.5), residential=(1, 7), unclassified=(1, 7), living_street=(1, 6), road=(1, 7), busway=(1, 6),
               service=(2, 4), track=(2, 3), pedestrian=(4, 6), cycleway=(3, 2), footway=(4, 2.2), path=(4, 2), bridleway=(4, 2), corridor=None, steps=(5, 3))
     SURF = dict(asphalt=0, concrete=0, paved=0, sett=1, cobblestone=1, unhewn_cobblestone=1, paving_stones=2, gravel=3, compacted=3, fine_gravel=3, unpaved=3, dirt=3, ground=3, pebblestone=3, sand=3, earth=3)
@@ -153,7 +158,7 @@ def bake(mid):
                 for k in range(n): node((a[0] + (b[0] - a[0]) * (k + .5) / n, a[1] + (b[1] - a[1]) * (k + .5) / n), 0)
         under = t.get('location') == 'underground' or (num(t.get('layer'), 0) < 0)
         bt = t.get('building'); bp = t.get('building:part')
-        lmpoly = name and ('historic' in t or t.get('man_made') in ('tower', 'chimney', 'clock') or t.get('tourism') in ('attraction', 'artwork', 'museum')) and 'highway' not in t and 'railway' not in t and t.get('landuse') is None and t.get('leisure') is None and t.get('place') is None
+        lmpoly = name and t.get('man_made') != 'bridge' and ('historic' in t or t.get('man_made') in ('tower', 'chimney', 'clock') or t.get('tourism') in ('attraction', 'artwork', 'museum')) and 'highway' not in t and 'railway' not in t and t.get('landuse') is None and t.get('leisure') is None and t.get('place') is None
         if (bt and bt != 'no' or bp and bp != 'no' or lmpoly) and not (under and not lmpoly) and t.get('natural') != 'water':
             for r, inn in polys(e):
                 if not near(r): continue
@@ -266,15 +271,17 @@ def bake(mid):
         s, n = put(p); rec[1] += struct.pack('<IIfBBBBBBxxi', s, n, w, k, ln, one, sf, br, tn, S_(name))
     AO = []
     for k, r, inn in A:
-        r = clip(r, clo, chi)
-        if len(r) < 3: continue
-        r = simplify(r, True, .3)
-        if len(r) < 3 or abs(area2(r)) / 2 < (60 if k == 0 else 8): continue
-        hs = []
-        for h in inn:
-            h = clip(h, (clo[0] + .5, clo[1] + .5), (chi[0] - .5, chi[1] - .5)); h = simplify(h, True, .3) if len(h) > 2 else h
-            if len(h) > 2 and abs(area2(h)) / 2 > (20 if k == 0 else 40): hs.append(h)
-        AO.append((k, keyhole(r, hs), len(hs), abs(area2(r)) / 2))
+        whole = [z for z in pad if all(z[0][0] <= q[0] <= z[1][0] and z[0][1] <= q[1] <= z[1][1] for q in r)][:1]
+        for clo, chi in whole or pad:
+            q = clip(r, clo, chi)
+            if len(q) < 3: continue
+            q = simplify(q, True, .3)
+            if len(q) < 3 or abs(area2(q)) / 2 < (60 if k == 0 else 8): continue
+            hs = []
+            for h in inn:
+                h = clip(h, (clo[0] + .5, clo[1] + .5), (chi[0] - .5, chi[1] - .5)); h = simplify(h, True, .3) if len(h) > 2 else h
+                if len(h) > 2 and abs(area2(h)) / 2 > (20 if k == 0 else 40): hs.append(h)
+            AO.append((k, keyhole(q, hs), len(hs), abs(area2(q)) / 2))
     for k, r, _, _ in AO:
         s, n = put(r); rec[2] += struct.pack('<IIBxxx', s, n, k)
     for x, z, k, nm in ND: rec[3] += struct.pack('<ffBxxxi', x, z, k, nm)

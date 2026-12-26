@@ -4,25 +4,26 @@ static int stSeasonNow(){
   return gWorld.leaf<.8f&&gWorld.month<7?1:2;
 }
 
-enum VegKind{VG_LINDEN,VG_LINDEN_TALL,VG_PLANE,VG_OAK,VG_CHESTNUT,VG_BIRCH,VG_MAPLE,VG_POPLAR,VG_SHRUB,VG_REED};
+enum VegKind{VG_LINDEN,VG_LINDEN_TALL,VG_PLANE,VG_OAK,VG_CHESTNUT,VG_BIRCH,VG_MAPLE,VG_POPLAR,VG_PINE,VG_SHRUB,VG_REED};
 enum VegLod{VL_NEAR,VL_MID,VL_FAR,VL_HORIZON};
 const int VG_KINDS=VG_REED+1,VG_LODS=VL_HORIZON+1;
-struct VegSpec{float height,radius,crownFrom,reach,bend,droop; int limbs,cell; float spray; uint8_t barkMat; uint32_t bark,leaf;};
+struct VegSpec{float height,radius,crownFrom,peak,fork,rise,droop,lobe; int leaders,lobes,cards,cell; float card; uint8_t barkMat; uint32_t bark,leaf;};
 static const VegSpec vgSpec[VG_KINDS]={
-  {15.f,4.7f,.20f,.62f,.18f,.10f,12,0,1.45f,M_BARK,rgb(176,166,152),rgb(226,238,186)},
-  {18.f,5.2f,.22f,.70f,.20f,.10f,13,0,1.50f,M_BARK,rgb(168,158,146),rgb(214,232,178)},
-  {17.5f,6.4f,.24f,.50f,.24f,.05f,11,1,1.75f,M_BARK,rgb(250,244,216),rgb(228,238,184)},
-  {16.f,6.9f,.17f,.34f,.26f,.02f,12,3,1.55f,M_BARK,rgb(150,136,120),rgb(214,226,160)},
-  {14.5f,5.3f,.18f,.48f,.22f,.16f,12,1,1.55f,M_BARK,rgb(156,140,124),rgb(206,226,160)},
-  {14.5f,3.1f,.22f,.95f,-.10f,.75f,13,0,1.10f,M_PLASTER,rgb(240,238,230),rgb(236,240,170)},
-  {14.f,4.9f,.20f,.56f,.20f,.08f,12,1,1.45f,M_BARK,rgb(170,160,148),rgb(230,238,176)},
-  {21.f,2.3f,.07f,2.4f,.06f,-.40f,17,0,1.20f,M_BARK,rgb(170,162,150),rgb(214,230,176)},
-  {2.4f,1.5f,.02f,.6f,.1f,.05f,7,3,.85f,M_BARK,rgb(150,136,118),rgb(214,226,176)},
-  {1.9f,1.f,0,0,0,0,0,0,0,M_BLADE,0,0}};
+  {15.f,4.6f,.32f,.36f,.30f,.75f,.10f,.37f,4,21,1120,0,1.04f,M_BARK,rgb(212,206,182),rgb(206,226,190)},
+  {18.f,4.9f,.32f,.42f,.34f,.85f,.10f,.36f,3,23,1220,0,1.08f,M_BARK,rgb(204,200,180),rgb(200,224,196)},
+  {17.5f,6.3f,.34f,.45f,.25f,.55f,.05f,.35f,4,20,1240,1,1.30f,M_BARK,rgb(236,222,182),rgb(212,224,176)},
+  {16.f,6.8f,.27f,.40f,.22f,.35f,.0f,.355f,5,22,1300,3,1.24f,M_BARK,rgb(186,180,158),rgb(214,220,170)},
+  {14.5f,5.2f,.28f,.38f,.28f,.50f,.18f,.385f,3,19,1060,1,1.24f,M_BARK,rgb(196,188,164),rgb(196,220,180)},
+  {14.5f,3.1f,.28f,.32f,.90f,1.0f,.65f,.33f,1,22,840,0,.78f,M_PLASTER,rgb(234,238,248),rgb(224,230,172)},
+  {14.f,4.8f,.30f,.42f,.27f,.60f,.06f,.385f,4,19,1060,1,1.14f,M_BARK,rgb(206,200,178),rgb(216,228,182)},
+  {21.f,2.3f,.09f,.30f,.92f,2.6f,-.30f,.44f,1,22,980,0,.90f,M_BARK,rgb(202,198,178),rgb(204,222,184)},
+  {17.f,3.7f,.62f,.42f,.80f,.30f,.0f,.50f,2,13,980,3,1.05f,M_BARK,rgb(200,164,134),rgb(176,206,186)},
+  {2.3f,1.5f,.10f,.45f,.0f,.60f,.05f,.42f,1,9,340,3,.66f,M_BARK,rgb(180,170,146),rgb(212,222,178)},
+  {1.9f,1.f,0,0,0,0,0,0,0,0,0,0,0,M_BLADE,0,0}};
 #ifdef RD_HQ
-static const float vgRange[VG_LODS]={30,100,340,3000};
+static const float vgRange[VG_LODS]={28,90,340,3000};
 static const float vgTurfRange=60,vgFieldRange=300,vgWoodStep=7.f;
-static const int vgBlades=8000,vgCellsPerFrame=3,vgBarkSides=6;
+static const int vgBlades=10400,vgCellsPerFrame=3,vgBarkSides=5;
 static const float vgLeafShare=1;
 #else
 static const float vgRange[VG_LODS]={17,60,190,900};
@@ -31,7 +32,7 @@ static const int vgBlades=4200,vgCellsPerFrame=1,vgBarkSides=4;
 static const float vgLeafShare=.5f;
 #endif
 
-struct VegPath{v3 p[7]; float r[7]; int n;};
+struct VegPath{v3 p[13]; float r[13]; int n;};
 static v3 vgAt(const VegPath&l,float t){float x=saturate(t)*(l.n-1);int i=std::min((int)x,l.n-2);return lerp(l.p[i],l.p[i+1],x-i);}
 static v3 vgDir(const VegPath&l,float t){int i=std::min((int)(saturate(t)*(l.n-1)),l.n-2);return norm(l.p[i+1]-l.p[i]);}
 static VegPath vgCurve(Rng&g,v3 a,v3 b,v3 bow,float wobble,float r0,float r1,int n){
@@ -44,15 +45,23 @@ static VegPath vgCurve(Rng&g,v3 a,v3 b,v3 bow,float wobble,float r0,float r1,int
   }
   return l;
 }
-static void vgTube(Mesh&m,v3 base,const VegPath&l,int sides,uint8_t mat,uint32_t col,float flare){
-  uint32_t k=(uint32_t)m.v.size(); float along=0;
+static uint32_t vgBark(int species,v3 p,v3 n,float H,uint32_t base){
+  auto pick=[&](float s,float t){return hash2((int)floorf(p.x*s+p.z*s*.6f+40+.5f*sinf(p.y*3)),(int)floorf(p.y*t+.4f*sinf(p.x*9+p.z*7))+97*species);};
+  if(species==VG_PLANE){static const uint32_t scale[5]={rgb(236,226,184),rgb(218,208,162),rgb(170,166,118),rgb(186,166,134),rgb(142,132,100)}; return shade(scale[pick(5,3.2f)%5],.80f+.2f*saturate(p.y/2));}
+  if(species==VG_BIRCH){ if(pick(3,9)%5==0||p.y<.9f&&pick(6,4)%2)return rgb(92,86,80); return shade(base,.9f+.1f*(pick(4,5)%8)/7.f); }
+  if(species==VG_PINE){ const float up=smoothstep(.30f,.55f,p.y/H); return shade(rgb((int)lerp(180,240,up),(int)lerp(156,156,up),(int)lerp(130,96,up)),.86f+.2f*(pick(6,3)%8)/7.f); }
+  const uint32_t c=shade(base,.82f+.26f*(pick(5,2.4f)%8)/7.f); const float moss=saturate(-n.z*1.2f)*(1-smoothstep(.6f,2.8f,p.y))*.62f; if(moss<.05f||species>=VG_SHRUB)return c;
+  auto mix=[&](int s,int to){return (int)lerp((float)(c>>s&255),(float)to,moss);}; return rgb(mix(0,112),mix(8,124),mix(16,62));
+}
+static void vgTube(Mesh&m,v3 base,const VegPath&l,int sides,int species,float H,float flare,int swayFrom){
+  const VegSpec&sp=vgSpec[species]; const bool thin=stSeasonNow()==0&&l.r[0]<.115f&&sp.barkMat==M_BARK; uint32_t k=(uint32_t)m.v.size(); float along=0; v3 ref{.31f,.2f,.93f};
   for(int i=0;i<l.n;i++){
-    v3 d=norm(l.p[std::min(i+1,l.n-1)]-l.p[std::max(i-1,0)]),x=norm(cross(fabsf(d.y)>.9f?v3{1,0,0}:v3{0,1,0},d)),y=cross(d,x);
+    v3 d=norm(l.p[std::min(i+1,l.n-1)]-l.p[std::max(i-1,0)]),x=norm(cross(fabsf(dot(ref,d))>.96f?v3{1,0,0}:ref,d)),y=cross(d,x);
     if(i)along+=len(l.p[i]-l.p[i-1]);
-    float lobe=flare*saturate(.9f-l.p[i].y/.7f);
+    float lobe=flare*powf(saturate(1-l.p[i].y/1.1f),2.2f);
     for(int s=0;s<=sides;s++){
-      float t=2*PI*s/sides; v3 n=x*cosf(t)+y*sinf(t);
-      m.vert(base+l.p[i]+n*(l.r[i]*(1+lobe*(.5f+.5f*sinf(t*5)))),n,mat,col,{t*l.r[0],along},(uint8_t)(i?210:150));
+      float t=2*PI*(s%sides)/sides; v3 n=x*cosf(t)+y*sinf(t),q=l.p[i]+n*(l.r[i]*(1+lobe*(.55f+.75f*powf(.5f+.5f*sinf(t*4+1),2))+(sides>7?.05f*sinf(t*3+l.p[i].y*2.1f):0)));
+      m.vert(base+q,n,thin?M_FLAT:sp.barkMat,species==VG_BIRCH&&l.r[0]<.12f?rgb(104,84,76):shade(vgBark(species,q,n,H,sp.bark),thin?.21f:1.f),{2*PI*s/sides*std::max(l.r[0],.05f),along},(uint8_t)clampf(150+100*saturate(l.p[i].y*.7f),0,250),i>=swayFrom);
     }
   }
   for(int i=0;i+1<l.n;i++)for(int s=0;s<sides;s++){
@@ -61,87 +70,121 @@ static void vgTube(Mesh&m,v3 base,const VegPath&l,int sides,uint8_t mat,uint32_t
   }
 }
 
-struct VegSpray{v3 p,d; float s;};
+static const v2 vgGold{0.2383f,0.6973f},vgNeedle{0.6387f,0.6387f};
 struct VegCrown{v3 centre,half;};
-static void vgSprayCard(Mesh&m,v3 base,const VegCrown&c,const VegSpray&l,float roll,int cell,uint32_t col){
-  v3 up=norm(l.d),x=norm(cross(fabsf(up.y)>.93f?v3{1,0,0}:v3{0,1,0},up)),z=cross(up,x),side=(x*cosf(roll)+z*sinf(roll))*(l.s*.5f);
-  v2 a,b; leafUV(cell,a,b); v3 q[4]={l.p-side,l.p+side,l.p+side+up*l.s,l.p-side+up*l.s};
-  uint32_t k=(uint32_t)m.v.size();
-  for(int i=0;i<4;i++){
-    v3 o=q[i]-c.centre,e{o.x/c.half.x,o.y/c.half.y,o.z/c.half.z}; float d=len(e);
-    v3 n=norm(norm(v3{o.x/c.half.x,o.y/c.half.y*.9f+.22f,o.z/c.half.z})+norm(cross(side,up))*(i&1?.22f:-.22f));
-    float ao=clampf(48+150*powf(d,1.7f)+46*e.y,44,255);
-    m.vert(base+q[i],n,M_LEAF,col,{i==1||i==2?b.x:a.x,i>1?b.y:a.y},(uint8_t)ao,1);
+struct VegLobe{v3 c,h; bool inner;};
+static float vgDepth(v3 p,v3 c,v3 h){v3 o=p-c;return len(v3{o.x/h.x,o.y/h.y,o.z/h.z});}
+static void vgCluster(Mesh&m,v3 base,const VegCrown&c,const VegLobe&b,v3 p,v3 face,float s,float roll,int cell,uint32_t col,float light,bool dome=false){
+  v3 x=norm(cross(fabsf(face.y)>.94f?v3{.3f,0,1}:v3{0,1,0},face)),y=cross(face,x),r=(x*cosf(roll)+y*sinf(roll))*(s*.5f),u=(y*cosf(roll)-x*sinf(roll))*(s*.5f);
+  v2 a,e; leafUV(cell,a,e); if(hash2((int)(p.x*64),(int)(p.z*64))&1)std::swap(a.x,e.x);
+  const float edge=dome?.15f:.17f,bow=dome?.09f:-.03f; const v3 q[5]={p-r-u-face*(s*edge),p+r-u-face*(s*bow),p+r+u-face*(s*edge),p-r+u-face*(s*bow),p+face*(s*.17f)}; const uint32_t k=(uint32_t)m.v.size(); const int n=dome?5:4;
+  for(int i=0;i<n;i++){
+    v3 o=q[i]-c.centre,l=q[i]-b.c,big=norm(v3{o.x/c.half.x,o.y/c.half.y*.9f+.12f,o.z/c.half.z}),nn=norm(norm(v3{l.x/b.h.x,l.y/b.h.y+.10f,l.z/b.h.z})*.46f+big*.54f);
+    const float deep=smoothstep(.42f,1.02f,vgDepth(q[i],c.centre,c.half)),under=smoothstep(-.9f,.55f,l.y/b.h.y),high=saturate(.5f+.5f*o.y/c.half.y);
+    m.vert(base+q[i],nn,M_LEAF,col,i==4?(a+e)*.5f:v2{i==1||i==2?e.x:a.x,i>1?e.y:a.y},(uint8_t)clampf((b.inner?34:44+210*(.24f+.76f*deep)*(.56f+.44f*under)*(.80f+.20f*high))*light*(i==4?1.08f:1),22,255),1);
   }
-  m.tri(k,k+1,k+2);m.tri(k,k+2,k+3);
+  if(dome)for(int i=0;i<4;i++)m.tri(k+i,k+(i+1)%4,k+4); else {m.tri(k,k+1,k+2);m.tri(k,k+2,k+3);}
 }
-static void vgTwig(Mesh&m,v3 base,v3 a,v3 b,float w,uint8_t mat,uint32_t col){
+static void vgTuft(Mesh&m,v3 p,v3 d,float s,int needles,uint32_t col,uint8_t ao,float wide){
+  v3 x=norm(cross(fabsf(d.y)>.9f?v3{1,0,0}:v3{0,1,0},d)),y=cross(d,x);
+  for(int i=0;i<needles;i++){float a=i*2.39996f+p.x*7,w=.35f+.75f*((i*5)%needles)/needles; v3 e=norm(d*(1.15f-w*.6f)+(x*cosf(a)+y*sinf(a))*w),z=norm(cross(e,d+v3{.01f,0,.02f}))*(s*wide),n=norm(d+v3{0,.4f,0});
+    uint32_t k=m.vert(p-z,n,M_LEAF,col,vgNeedle-v2{.01f,0},ao*3/4,1);m.vert(p+z,n,M_LEAF,col,vgNeedle+v2{.01f,0},ao*3/4,1);m.vert(p+e*s,n,M_LEAF,col,vgNeedle+v2{0,.012f},ao,1);m.tri(k,k+1,k+2);}
+}
+static void vgTwig(Mesh&m,v3 base,v3 a,v3 b,float w,uint8_t mat,uint32_t col,float end=0){
   v3 d=norm(b-a),x=norm(cross(d,fabsf(d.y)>.9f?v3{1,0,0}:v3{.3f,1,.2f})),n=norm(cross(x,d));
-  uint32_t k=m.vert(base+a-x*w,n,mat,col,{0,0},215,1); m.vert(base+a+x*w,n,mat,col,{.05f,0},215,1); m.vert(base+b,n,mat,col,{.02f,1},235,1); m.tri(k,k+1,k+2);
+  uint32_t k=m.vert(base+a-x*w,n,mat,col,{0,0},215,1); m.vert(base+a+x*w,n,mat,col,{.05f,0},215,1); m.vert(base+b+x*(w*end),n,mat,col,{.02f,1},235,1); m.tri(k,k+1,k+2);
+  if(end>0){m.vert(base+b-x*(w*end),n,mat,col,{0,1},235,1);m.tri(k,k+2,k+3);}
+}
+static void vgHangingLeaf(Mesh&m,v3 p,float yaw,float s){
+  const v2 c=vgGold; const v3 r{cosf(yaw)*s*.36f,0,sinf(yaw)*s*.36f},n=norm(v3{-sinf(yaw),.5f,cosf(yaw)}); const uint32_t col=rgb(206,166,120);
+  uint32_t k=m.vert(p,n,M_LEAF,col,c,220,1);m.vert(p+r-v3{0,s*.55f,0},n,M_LEAF,col,c+v2{.012f,.006f},220,1);m.vert(p-v3{0,s,0}+r*.3f,n,M_LEAF,col,c+v2{0,.014f},200,1);m.vert(p-r-v3{0,s*.5f,0},n,M_LEAF,col,c+v2{-.012f,.006f},220,1);m.tri(k,k+1,k+2);m.tri(k,k+2,k+3);
 }
 static float vgEnvelope(float t,float peak){
-  if(t<peak)return lerp(.5f,1.f,sqrtf(saturate(t/peak)));
-  float u=(t-peak)/(1.04f-peak); return sqrtf(std::max(0.f,1-u*u));
+  if(t<peak)return lerp(.62f,1.f,sqrtf(saturate(t/peak)));
+  float u=(t-peak)/(1.06f-peak); return sqrtf(std::max(0.f,1-u*u));
 }
-static void vgGrow(Mesh&m,v3 base,float H,float R,int species,uint32_t seed,int lod){
-  const VegSpec&s=vgSpec[species]; const int season=stSeasonNow(); const float from=H*s.crownFrom,span=H-from,r0=species==VG_SHRUB?.03f:.08f+H*.0100f;
-  const VegCrown crown{{0,from+span*.46f,0},{R*1.08f,span*.60f,R*1.08f}};
+static void vgGrow(Mesh&m,v3 base,float H,float R,int species,uint32_t seed,int lod,bool caster=false){
+  const VegSpec&s=vgSpec[species]; const int season=species==VG_PINE?2:stSeasonNow(); const bool shrub=species==VG_SHRUB,near=lod==VL_NEAR;
+  const float from=H*s.crownFrom,span=H-from,r0=shrub?.035f:.07f+H*.0092f; const VegCrown crown{{0,from+span*.48f,0},{R*1.02f,span*.54f,R*1.02f}};
   Rng g{hash2((int)seed,species*31+7)};
-  std::vector<VegSpray> sprays; sprays.reserve(900);
-  VegPath trunk=vgCurve(g,{0,-.15f,0},{g.r(-.4f,.4f)*R*.2f,H*.93f,g.r(-.4f,.4f)*R*.2f},{g.r(-.3f,.3f),0,g.r(-.3f,.3f)},H*.008f,r0,r0*.14f,7);
-  if(species!=VG_SHRUB){
-    trunk.p[1]=lerp(trunk.p[0],trunk.p[1],.22f); trunk.r[0]=r0*1.5f; trunk.r[1]=r0*1.04f; trunk.r[2]=r0*.90f;
-    if(lod<VL_FAR)vgTube(m,base,trunk,lod?vgBarkSides:vgBarkSides*2,s.barkMat,s.bark,lod?0:.35f);
-    else if(season==0)vgTube(m,base,trunk,3,s.barkMat,s.bark,0);
-    else if(lod==VL_FAR){ VegPath stub=trunk; stub.n=2; stub.p[1]=vgAt(trunk,.6f); stub.r[0]=r0*1.3f; stub.r[1]=r0*.6f; vgTube(m,base,stub,4,s.barkMat,s.bark,0); }
+  std::vector<VegLobe> lobes;
+  for(int i=0;i<s.lobes;i++){
+    Rng q{hash2((int)seed*977+i,species+101)}; const float f=(i+.5f)/s.lobes,t=.05f+.90f*powf(f,.9f),yaw=i*2.39996f+q.r(-.4f,.4f),rl=R*s.lobe*(1.16f-.42f*f)*q.r(.80f,1.16f),flat=species==VG_PINE?.34f:species==VG_POPLAR?1.7f:species==VG_BIRCH?q.r(1.05f,1.45f):q.r(.60f,.90f);
+    const float out=std::max(0.f,R*vgEnvelope(t,s.peak)*q.r(.84f,1.06f)-rl*.72f); v3 c{cosf(yaw)*out,from+span*t-s.droop*out*.35f,sinf(yaw)*out}; c.y=clampf(c.y,from+rl*flat*.35f,std::max(from+rl*.4f,H-rl*flat*.8f)); lobes.push_back({c,{rl,rl*flat,rl},false});
   }
-  for(int i=0;i<s.limbs;i++){
-    Rng q{hash2((int)seed*977+i,species+101)};
-    float f=(i+.5f)/s.limbs,yaw=i*2.39996f+q.r(-.35f,.35f),end=clampf(f*1.02f+.05f,0,1),reach=R*vgEnvelope(end,.36f)*q.r(.74f,.98f);
-    v3 out{cosf(yaw),0,sinf(yaw)},tip=out*reach+v3{0,from+span*end,0}; float low=std::max(from*.85f,tip.y-reach*s.reach);
-    v3 root=species==VG_SHRUB?out*.12f:vgAt(trunk,low/(H*.93f)); float L=len(tip-root),thick=std::max(.02f,r0*(.52f-.34f*f));
-    VegPath limb=vgCurve(q,root,tip,v3{0,L*s.bend,0},L*.045f,thick,thick*.22f,lod?4:6);
-    if(lod<VL_FAR)vgTube(m,base,limb,lod?3:vgBarkSides,s.barkMat,s.bark,0);
-    else if(season==0){
-      vgTwig(m,base,limb.p[0],limb.p[3],thick,s.barkMat,s.bark);
-      if(lod==VL_FAR)for(int k=1;k<3;k++)for(float turn:{-.7f,.7f}){
-        const v3 along=vgDir(limb,k*.33f),out2=norm(cross(along,v3{0,1,0})),from2=limb.p[k];
-        vgTwig(m,base,from2,from2+norm(along+out2*turn+v3{0,.45f,0})*(L*.42f),thick*.5f,s.barkMat,s.bark);
-      }
-      continue;
-    }
-    const int subs=6;
-    for(int b=0;b<=subs;b++){
-      float t=b==subs?1.f:.30f+.62f*b/subs,sideways=(b&1?1.f:-1.f)*q.r(.55f,1.05f); v3 d=vgDir(limb,t),p=vgAt(limb,t);
-      v3 across=norm(cross(d,v3{0,1,0})),e=norm(d*cosf(sideways)+across*sinf(sideways)+v3{0,q.r(-.25f,1.05f),0});
-      if(b==subs)e=norm(d+v3{0,.15f,0});
-      float l=L*(b==subs?.16f:.42f*(1.15f-.55f*t))*q.r(.8f,1.15f); v3 end2=p+e*l-v3{0,l*s.droop*.6f,0};
-      VegPath sub=vgCurve(q,p,end2,v3{0,l*.10f,0},l*.05f,thick*.34f*(1.1f-.5f*t)+.006f,.006f,3);
-      if(lod==VL_NEAR)vgTube(m,base,sub,3,s.barkMat,s.bark,0);
-      for(int c=0;c<7;c++){
-        float u=.22f+.13f*c; v3 at=vgAt(sub,u),w=norm(vgDir(sub,u)+v3{q.r(-.9f,.9f),q.r(-.6f,.95f)-s.droop,q.r(-.9f,.9f)}+norm(at-crown.centre)*.35f);
-        sprays.push_back({at,w,s.spray*q.r(.75f,1.12f)});
+  const size_t outer=lobes.size();
+  if(species!=VG_PINE)for(int i=0;i<2;i++){float t=.32f+.28f*i,r=R*vgEnvelope(t,s.peak);lobes.push_back({{0,from+span*t,0},{r*.5f,span*.16f,r*.5f},true});}
+  const float F=H*s.fork; VegPath trunk{},lead[5]; int leads=0;
+  if(!shrub){
+    trunk=vgCurve(g,{0,-.12f,0},{g.r(-.35f,.35f),F,g.r(-.35f,.35f)},{g.r(-.16f,.16f),0,g.r(-.16f,.16f)},H*.004f,r0*1.12f,r0*(s.leaders>1?.86f:.24f),7); trunk.p[1]=lerp(trunk.p[0],trunk.p[1],.35f); trunk.r[1]=r0*1.06f;
+    if(s.leaders>1)for(int i=0;i<s.leaders;i++){ const float yaw=i*2*PI/s.leaders+g.r(-.35f,.35f),top=H*g.r(.76f,.92f)-(i?H*.05f:0),out=R*g.r(.26f,.46f)*(i?1.f:.4f); const v3 a=vgAt(trunk,.96f),b{cosf(yaw)*out,top,sinf(yaw)*out}; lead[leads++]=vgCurve(g,a,b,v3{cosf(yaw),-.25f,sinf(yaw)}*(R*.09f),H*.012f,r0*g.r(.62f,.76f),r0*.22f,6); }
+    else lead[leads++]=trunk;
+    if(lod<VL_FAR){ VegPath t=trunk; if(near){t.n=13;for(int i=0;i<13;i++){const float u=powf(i/12.f,1.7f),x=u*6;const int j=std::min((int)x,5);t.p[i]=vgAt(trunk,u);t.r[i]=lerp(trunk.r[j],trunk.r[j+1],x-j);} if(s.leaders>1){t.p[12].y+=r0*1.2f;t.r[12]*=.40f;}} vgTube(m,base,t,near?species==VG_PLANE?16:12:6,species,H,near?.55f:.25f,s.leaders>1?19:near?9:4); if(s.leaders>1)for(int i=0;i<leads;i++)vgTube(m,base,lead[i],near?7:4,species,H,0,2); }
+    else if(lod==VL_FAR){ VegPath stub=trunk; stub.n=2; stub.p[1]=vgAt(trunk,1); stub.r[0]=r0*1.02f; stub.r[1]=trunk.r[6]*.9f; vgTube(m,base,stub,4,species,H,0,9); if(season==0&&s.leaders>1)for(int i=0;i<leads;i++)vgTwig(m,base,lead[i].p[0],lead[i].p[5],r0*.7f,s.barkMat,s.bark); }
+    else if(season==0)vgTwig(m,base,{0,0,0},{0,H*.9f,0},r0*1.3f,s.barkMat,s.bark);
+  }
+  if(near&&species==VG_BIRCH)for(int i=0;i<90;i++){
+    Rng q{hash2(i,5147)}; const float t=i<14?q.r(.02f,.09f):q.r(.08f,.86f),a=q.r(0,2*PI),x=t*6; const int j=std::min((int)x,5); const float r=lerp(trunk.r[j],trunk.r[j+1],x-j)*1.03f+.014f,w=i<14?q.r(.25f,.5f):q.r(.30f,.85f),h=i<14?q.r(.06f,.16f):q.r(.022f,.055f); const v3 c=vgAt(trunk,t); auto P=[&](float s,float y){return base+c+v3{cosf(a+s*w)*r,y*h,sinf(a+s*w)*r};}; const v3 n{cosf(a),0,sinf(a)}; const uint32_t col=rgb(58,54,52);
+    const uint32_t k=m.vert(P(-1,0),n,M_FLAT,col,{0,0},230); m.vert(P(0,1),n,M_FLAT,col,{0,0},230); m.vert(P(1,0),n,M_FLAT,col,{0,0},230); m.vert(P(0,-1),n,M_FLAT,col,{0,0},230); m.tri(k,k+1,k+2);m.tri(k,k+2,k+3);
+  }
+  const uint32_t twigCol=species==VG_BIRCH?rgb(58,42,38):species==VG_PLANE?rgb(78,68,54):shade(s.bark,.25f); const uint8_t twigMat=M_FLAT;
+  if(lod<VL_HORIZON)for(size_t i=0;i<outer;i++){
+    Rng q{hash2((int)seed*353+(int)i,species+7)}; const VegLobe&b=lobes[i]; v3 root{q.r(-.12f,.12f),0,q.r(-.12f,.12f)}; float thick=r0;
+    if(!shrub){ int best=0; float far=1e9f; for(int k=0;k<leads;k++){v3 e=lead[k].p[4]-b.c;float d=e.x*e.x+e.z*e.z;if(d<far){far=d;best=k;}}
+      const VegPath&l=lead[best]; const float out=len(v2{b.c.x,b.c.z}),want=std::max(b.c.y-out*s.rise-b.h.y*.3f,s.leaders==1?from*.80f+(float)(i%5)*H*.022f:F*.7f); float t=0; while(t<.93f&&vgAt(l,t).y<want)t+=.04f; if(s.leaders==1)t=std::max(t,from*.75f/F); root=vgAt(l,t); const int j=std::min((int)(t*(l.n-1)),l.n-2); thick=std::max(.028f,l.r[j]*(s.leaders==1?.36f:.60f)); }
+    const float L=len(b.c-root); if(L<.1f)continue; VegPath limb=vgCurve(q,root,b.c,v3{0,L*(species==VG_POPLAR?-.05f:.10f),0},L*.05f,thick,std::max(.022f,thick*.36f),near?6:4);
+    if(lod<VL_FAR){if(season==0||!(i&1)||near)vgTube(m,base,limb,near?vgBarkSides:3,species,H,0,shrub?2:0);} else if(season==0||species==VG_PINE)vgTwig(m,base,limb.p[0],limb.p[caster?2:3],std::max(thick,.05f),s.barkMat,s.bark);
+    const int subs=caster?0:species==VG_PINE?(near?6:3):season?(near?4:0):near?8:5;
+    for(int k=0;k<subs;k++){
+      const float a=k*2.39996f+i*1.3f,up=lerp(-.5f,1.f,(k+.5f)/subs); v3 dir=norm(v3{cosf(a)*sqrtf(1-up*up*.9f),up,sinf(a)*sqrtf(1-up*up*.9f)}+norm(limb.p[limb.n-1]-limb.p[limb.n-2])*.35f); const float at=.42f+.58f*((k*3)%subs+.5f)/subs; const v3 p=vgAt(limb,at);
+      v3 e=b.c+v3{dir.x*b.h.x,dir.y*b.h.y,dir.z*b.h.z}*q.r(.86f,1.08f); if(species==VG_BIRCH)e.y-=b.h.y*.5f; const float l=len(e-p); VegPath sub=vgCurve(q,p,e,v3{0,l*(species==VG_BIRCH?.22f:.08f),0},l*.07f,std::max(.020f,thick*.36f),.017f,3);
+      if(near)vgTube(m,base,sub,3,species,H,0,0); else vgTwig(m,base,p,e,lod==VL_MID?.030f:.05f,twigMat,twigCol,lod==VL_MID?.7f:0);
+      if(season)continue;
+      const int twigs=near?6:lod==VL_MID?4:0;
+      for(int c=0;c<twigs;c++){
+        const float u=.25f+.75f*(c+.5f)/twigs; const v3 o=vgAt(sub,u),along=vgDir(sub,u),across=norm(cross(along,v3{q.r(-1,1),.6f,q.r(-1,1)})); v3 w=norm(along+across*((c&1?1.f:-1.f)*q.r(.6f,1.1f))+v3{0,.22f-s.droop*1.7f,0}); const float tl=b.h.x*q.r(.34f,.60f)*(1.15f-.4f*u); const v3 tip=o+w*tl;
+        vgTwig(m,base,o,tip,near?.015f:.024f,twigMat,twigCol,.55f); if(!near)continue;
+        for(int z=0;z<2;z++){const v3 a2=lerp(o,tip,.25f+.35f*z),w2=norm(w+norm(cross(w,v3{q.r(-1,1),.5f,q.r(-1,1)}))*((z&1)?.85f:-.85f)+v3{0,.2f-s.droop*1.6f,0});vgTwig(m,base,a2,a2+w2*(tl*q.r(.36f,.56f)),.0125f,twigMat,twigCol);}
+        if(hash2((int)i*64+k*8+c,species)%(species==VG_OAK?5:22)==0)vgHangingLeaf(m,base+tip,q.r(0,2*PI),q.r(.09f,.14f));
+        if(species==VG_PLANE&&(k+c)%7==0){const v3 h=tip-v3{0,.12f,0};v2 ball[3]={{0,0},{.024f,.022f},{0,.044f}};vgTwig(m,base,tip,h,.008f,twigMat,twigCol);m.lathe(base+h-v3{0,.04f,0},ball,3,4,s.barkMat,rgb(150,122,84));}
       }
     }
   }
-  if(season==0){
-    const int step=lod==VL_NEAR?1:2; const float w=lod==VL_NEAR?.007f:.022f;
-    for(size_t i=0;i<sprays.size();i+=step){const VegSpray&l=sprays[i];vgTwig(m,base,l.p,l.p+l.d*l.s*.9f,w,s.barkMat,s.bark);}
+  if(near&&!shrub&&season==3)for(int i=0;i<90;i++){
+    Rng q{hash2(i,species*7+61)}; const v2 c=vgGold+v2{q.r(-.03f,.03f),q.r(-.03f,.03f)}; const float t=q.r(0,2*PI),d=.35f+2.1f*q.f()*q.f(),y=q.r(0,2*PI),z=q.r(.05f,.085f); const v3 o{cosf(t)*d,q.r(.025f,.05f),sinf(t)*d},x{cosf(y)*z,q.r(-.3f,.3f)*z,sinf(y)*z},w{-sinf(y)*z*.6f,0,cosf(y)*z*.6f}; const uint32_t col=q.i(2)?rgb(230,200,150):rgb(210,170,130),k=m.vert(base+o-x,{0,1,0},M_LEAF,col,c+v2{-.025f,0},235);
+    m.vert(base+o+w,{0,1,0},M_LEAF,col,c+v2{0,.015f},235);m.vert(base+o+x,{0,1,0},M_LEAF,col,c+v2{.025f,0},235);m.vert(base+o-w,{0,1,0},M_LEAF,col,c+v2{0,-.015f},235);m.tri(k,k+1,k+2);m.tri(k,k+2,k+3);
+  }
+  if(season==0)return;
+  if(species==VG_PINE&&lod<VL_FAR){
+    static const uint32_t needle[4]={rgb(150,214,190),rgb(170,220,180),rgb(140,206,196),rgb(186,220,170)}; const int per=near?(int)(s.cards*vgLeafShare/outer):26;
+    for(size_t i=0;i<outer;i++)for(int k=0;k<per;k++){
+      Rng q{hash2((int)i*512+k,71)}; const VegLobe&b=lobes[i]; const float y=1-1.5f*(k+.5f)/per,a=k*2.39996f,w=sqrtf(std::max(0.f,1-y*y)); const v3 d{cosf(a)*w,y,sinf(a)*w},p=b.c+v3{d.x*b.h.x,d.y*b.h.y,d.z*b.h.z}*sqrtf(q.r(.25f,1.f));
+      vgTuft(m,base+p,norm(v3{d.x*.8f,.55f+.4f*y,d.z*.8f}),q.r(.24f,.38f)*(near?1/sqrtf(vgLeafShare):2.1f),near?6:4,needle[q.i(4)],(uint8_t)(100+120*saturate(.45f+.55f*y)),near?.06f:.11f);
+    }
     return;
   }
-  const int cards=lod==VL_NEAR?(int)(sprays.size()*vgLeafShare):lod==VL_MID?(int)(210*vgLeafShare):lod==VL_FAR?16:4; const float grow=lod==VL_NEAR?1/sqrtf(vgLeafShare):lod==VL_MID?1.75f/sqrtf(vgLeafShare):lod==VL_FAR?R*.98f/s.spray:R*1.9f/s.spray;
-  const int cell=season==3&&species!=VG_PLANE&&species!=VG_OAK?2:s.cell; const float step=(float)sprays.size()/cards;
-  for(int i=0;i<cards;i++){
-    if(lod<VL_FAR&&(season==1?i%4==3:season==3&&i%5==4))continue;
-    VegSpray l=sprays[std::min(sprays.size()-1,(size_t)((i+.5f)*step))]; l.s*=grow;
-    if(lod>=VL_FAR){float a=i*2.39996f;l.d=norm(v3{cosf(a)*.55f,1,sinf(a)*.55f});l.p=lerp(crown.centre,l.p,lod==VL_FAR?.72f:.3f)-l.d*(l.s*.5f);}
-    else if(lod==VL_MID)l.p-=l.d*(l.s*.22f);
-    vgSprayCard(m,base,crown,l,g.r(0,PI),cell,shade(s.leaf,g.r(.86f,1.07f)));
+  float area=0; for(const VegLobe&b:lobes)area+=b.h.x*b.h.y*(b.inner?.35f:1.f);
+  const float share=lod<VL_FAR?vgLeafShare:1,total=near?s.cards*share:lod==VL_MID?s.cards*.22f*share:lod==VL_FAR?72:5,grow=near?1/sqrtf(share):lod==VL_MID?1.90f/sqrtf(share):1;
+  int serial=0; if(lod==VL_HORIZON){ const VegLobe whole{crown.centre,crown.half,false}; for(int i=0;i<5;i++){const float a=i*2.39996f;const v3 d=norm(v3{cosf(a),i==4?.9f:.12f,sinf(a)});vgCluster(m,base,crown,whole,crown.centre+v3{d.x*R*.22f,(i-1.8f)*span*.12f,d.z*R*.22f},d,std::max(R*1.9f,span*.72f),0,season==3?2:s.cell,s.leaf,1);} return; }
+  for(size_t i=0;i<lobes.size();i++){
+    const VegLobe&b=lobes[i]; const int n=std::max(1,(int)(total*b.h.x*b.h.y*(b.inner?.35f:1.f)/area+.5f)); const float hue=(hash2((int)i,species*17+3)&255)/255.f;
+    for(int k=0;k<n;k++){
+      Rng q{hash2((int)i*4096+k,species*5+(int)seed)}; const float y=1-2*(k+.5f)/n,a=k*2.39996f+i,w=sqrtf(std::max(0.f,1-y*y)); const v3 d{cosf(a)*w,y,sinf(a)*w},p=b.c+v3{d.x*b.h.x,d.y*b.h.y,d.z*b.h.z}*(lod==VL_FAR?.72f:(.88f+.17f*sinf(d.x*4.1f+d.y*2.3f+i*1.7f)+.14f*sinf(d.z*5.3f-d.y*3.1f+i*2.9f))*q.r(.84f,1.10f)); serial++;
+      if(season==1&&serial%3==2||season==3&&serial%6==5)continue;
+      if(!b.inner&&lod<VL_FAR&&y<-.86f)continue; if(!b.inner&&lod<VL_FAR){bool hidden=vgDepth(p,crown.centre,crown.half)<.38f;for(size_t j=0;j<outer&&!hidden;j++)hidden=j!=i&&vgDepth(p,lobes[j].c,lobes[j].h)<.60f;if(hidden)continue;}
+      const v3 face=norm(d+(lod==VL_FAR?v3{0,-.62f*d.y,0}:v3{0,(near?-.58f:-.10f)*(1-smoothstep(.1f,.8f,d.y)),0}+norm(v3{p.x,.01f,p.z})*(.75f*smoothstep(.15f,.8f,-d.y)))+v3{q.r(-1,1),q.r(-.8f,.8f),q.r(-1,1)}*(b.inner?.9f:lod==VL_FAR?.22f:near?.42f:.32f)); const float size=lod==VL_FAR?std::max(b.h.x,b.h.y)*1.5f:s.card*q.r(.78f,1.20f)*grow;
+      const bool turned=season==3&&(species==VG_OAK||species==VG_PLANE?hue*.6f+q.f()*.4f<.55f:hue*.5f+q.f()*.5f<.78f); const uint32_t leaf=season==3&&!turned?rgb(238,214,120):season==1?rgb(218,244,120):s.leaf;
+      vgCluster(m,base,crown,b,p-face*(size*.08f),face,size,q.r(-.65f,.65f),turned?2:s.cell,rgb((int)clampf((leaf&255)*(.94f+.12f*hue),0,255),(int)(leaf>>8&255),(int)clampf((leaf>>16&255)*(1.08f-.18f*q.f()),0,255)),q.r(.84f,1.12f),lod<VL_FAR&&!b.inner&&!shrub);
+    }
+  }
+  if(season==1&&species==VG_CHESTNUT&&lod<VL_FAR)for(size_t i=0;i<outer;i++)for(int k=0;k<(near?6:3);k++){
+    const VegLobe&b=lobes[i]; const float a=k*2.39996f+i,w=near?.75f:.6f; const v3 d{cosf(a)*w,.62f,sinf(a)*w},p=base+b.c+v3{d.x*b.h.x,d.y*b.h.y,d.z*b.h.z}*.96f; if(vgDepth(p-base,crown.centre,crown.half)<.6f)continue;
+    const v2 bloom[4]={{0,0},{.05f,.04f},{.036f,.13f},{0,.23f}}; m.lathe(p,bloom,4,near?5:3,M_CLOTH,k%3?rgb(238,230,212):rgb(232,206,196));
   }
 }
 static void vgBlade(Mesh&m,v3 p,float h,float w,float yaw,float lean,uint32_t col,int segments,uint8_t sway=1){
   v3 side{cosf(yaw)*w*.5f,0,sinf(yaw)*w*.5f},fall{-sinf(yaw)*lean*h,0,cosf(yaw)*lean*h},n=norm(v3{-sinf(yaw)*.45f,1,cosf(yaw)*.45f});
-  const uint32_t low=shade(col,.62f); uint32_t k=m.vert(p-side,n,M_BLADE,low,{0,0},120); m.vert(p+side,n,M_BLADE,low,{1,0},120);
+  const uint32_t low=shade(col,.80f); uint32_t k=m.vert(p-side,n,M_BLADE,low,{0,0},120); m.vert(p+side,n,M_BLADE,low,{1,0},120);
   if(segments>1){
     v3 c=p+fall*.32f+v3{0,h*.6f,0}; m.vert(c-side*.8f,n,M_BLADE,shade(col,.86f),{0,.6f},205); m.vert(c+side*.8f,n,M_BLADE,shade(col,.86f),{1,.6f},205);
     m.tri(k,k+1,k+3);m.tri(k,k+3,k+2);k+=2;
@@ -175,12 +218,12 @@ static void vgReeds(Mesh&m,int lod){
 
 struct VegPlant{v2 p; float yaw,scale; uint32_t tint; uint8_t kind;};
 static std::vector<VegPlant> vgPlanted;
-struct VegForest{std::vector<VegPlant> plants; std::vector<m4> at; std::vector<uint32_t> tint; std::vector<uint8_t> bucket; int start[VG_KINDS*VG_LODS+1]; GpuMesh mesh[VG_KINDS][VG_LODS]; int season; v2 eye;};
-static VegForest vgForest{{},{},{},{},{},{},-1,{1e9f,1e9f}};
+struct VegForest{std::vector<VegPlant> plants; std::vector<m4> at; std::vector<uint32_t> tint; std::vector<uint8_t> bucket; int start[VG_KINDS*VG_LODS+1]; GpuMesh mesh[VG_KINDS][VG_LODS],caster[VG_KINDS]; int season; v2 eye;};
+static VegForest vgForest{{},{},{},{},{},{},{},-1,{1e9f,1e9f}};
 
 static float vgLineDist(v2 p,v2 a,v2 b){v2 e=b-a;return len(p-(a+e*saturate(dot(p-a,e)/dot(e,e))));}
 static int vgKindAt(v2 p,uint32_t h){
-  static const uint8_t city[8]={VG_LINDEN,VG_LINDEN_TALL,VG_LINDEN,VG_PLANE,VG_MAPLE,VG_CHESTNUT,VG_LINDEN,VG_OAK},field[8]={VG_BIRCH,VG_POPLAR,VG_MAPLE,VG_LINDEN,VG_BIRCH,VG_OAK,VG_MAPLE,VG_POPLAR},park[8]={VG_OAK,VG_LINDEN_TALL,VG_OAK,VG_MAPLE,VG_CHESTNUT,VG_BIRCH,VG_PLANE,VG_LINDEN};
+  static const uint8_t city[8]={VG_LINDEN,VG_LINDEN_TALL,VG_LINDEN,VG_PLANE,VG_MAPLE,VG_CHESTNUT,VG_LINDEN,VG_OAK},field[8]={VG_BIRCH,VG_POPLAR,VG_MAPLE,VG_LINDEN,VG_BIRCH,VG_OAK,VG_MAPLE,VG_POPLAR},park[8]={VG_OAK,VG_LINDEN_TALL,VG_PINE,VG_MAPLE,VG_CHESTNUT,VG_BIRCH,VG_PLANE,VG_LINDEN};
   if(gMapId==MAP_TIERGARTEN&&vgLineDist(p,geo(3,52.51265,13.3230),geo(3,52.51630,13.3777))<48)return h&3?VG_LINDEN:VG_LINDEN_TALL;
   const uint8_t*mix=gMapId==MAP_TEMPELHOF?field:gMapId==MAP_TIERGARTEN?park:city; const float patch=gMapId==MAP_TIERGARTEN?34.f:90.f;
   return (h&7)<5?mix[hash2((int)floorf(p.x/patch),(int)floorf(p.y/patch))&7]:mix[h>>5&7];
@@ -433,10 +476,16 @@ static void vgPlantWoods(std::vector<VegPlant>&plants){
 }
 static void vgBuildForest(){
   VegForest&f=vgForest; f.season=stSeasonNow();
+  for(int k=0;k<VG_SHRUB;k++){if(f.caster[k])rdFree(f.caster[k]);f.caster[k]=0;if(f.season)continue;Mesh m;vgGrow(m,{0,0,0},vgSpec[k].height,vgSpec[k].radius,k,(uint32_t)k+3,VL_FAR,k!=VG_PINE);f.caster[k]=rdUpload(m);}
   for(int k=0;k<VG_KINDS;k++)for(int l=0;l<VG_LODS;l++){
     if(f.mesh[k][l])rdFree(f.mesh[k][l]); f.mesh[k][l]=0; if(k>=VG_SHRUB&&l==VL_HORIZON)continue;
     Mesh m; if(k==VG_REED)vgReeds(m,l); else vgGrow(m,{0,0,0},vgSpec[k].height,vgSpec[k].radius,k,(uint32_t)k+3,l); f.mesh[k][l]=rdUpload(m);
   }
+}
+static uint32_t vgSeasonTint(const VegPlant&t){
+  const uint32_t h=hash2((int)(t.p.x*3),(int)(t.p.y*3)); const float a=(h&255)/255.f,b=(h>>8&255)/255.f; v3 k{lerp(.88f,1.f,a),lerp(.94f,1.f,b),lerp(.80f,1.f,1-a)};
+  if(vgForest.season==3&&t.kind!=VG_PINE)k=a<.22f?v3{.84f,1,.70f}:a<.62f?v3{1,.90f,.62f}:v3{1,.74f,.54f};
+  return rgb((int)((t.tint&255)*k.x),(int)((t.tint>>8&255)*k.y),(int)((t.tint>>16&255)*k.z));
 }
 static void vgGatherForest(v2 e){
   VegForest&f=vgForest; f.eye=e; const float q=gFun.fast&&!gShotMode?.75f:1.f; int count[VG_KINDS*VG_LODS+1]={};
@@ -448,7 +497,7 @@ static void vgGatherForest(v2 e){
   memcpy(f.start,count,sizeof count);
   for(size_t i=0;i<f.plants.size();i++)if(f.bucket[i]!=255){
     const VegPlant&t=f.plants[i]; int j=count[f.bucket[i]]++; const float lean=t.kind<VG_SHRUB?.045f:0;
-    f.at[j]=trs({t.p.x,.12f,t.p.y},t.yaw,lean*sinf(t.p.x*3.1f),lean*sinf(t.p.y*2.7f),{t.scale,t.scale*(1+.12f*sinf(t.p.x+t.p.y)),t.scale}); f.tint[j]=t.tint;
+    f.at[j]=trs({t.p.x,.12f,t.p.y},t.yaw,lean*sinf(t.p.x*3.1f),lean*sinf(t.p.y*2.7f),{t.scale,t.scale*(1+.12f*sinf(t.p.x+t.p.y)),t.scale}); f.tint[j]=vgSeasonTint(t);
   }
 }
 enum VegTurf{VT_MEADOW,VT_FLOWERS,VT_LAWN};
@@ -464,8 +513,10 @@ static float vgWave(v2 p,float s){ return .5f+.25f*(sinf(p.x*s+1.3f*sinf(p.y*s*.
 static void vgTurfPlant(Mesh&m,int turf,v3 p,Rng&g,float wide,int segments){
   const float unit=1/vgScale,clump=vgWave({p.x/unit,p.z/unit},2*PI/vgCell*2),yaw=g.r(0,2*PI),pick=g.f();
   if(turf==VT_LAWN){
-    static const uint32_t green[5]={rgb(96,124,52),rgb(112,138,58),rgb(84,112,46),rgb(128,146,70),rgb(150,150,86)};
-    vgBlade(m,p,g.r(.055f,.13f)*unit,g.r(.008f,.014f)*wide*unit,yaw,g.r(-.7f,.7f),green[g.i(5)],1,0); return;
+    static const uint32_t green[6]={rgb(118,142,70),rgb(130,152,78),rgb(108,132,66),rgb(142,158,88),rgb(124,146,82),rgb(160,162,104)};
+    if(segments>1&&pick<.055f&&clump>.52f){const float r=g.r(.011f,.018f)*unit,h=g.r(.012f,.03f)*unit; for(int k=0;k<3;k++){const float a=yaw+k*2.1f;const v3 c=p+v3{0,h,0},o{cosf(a)*r,0,sinf(a)*r},z{-o.z*.55f,r*.12f,o.x*.55f};const uint32_t q=m.vert(c,{0,1,0},M_BLADE,rgb(84,120,62),{.5f,.6f},210);m.vert(c+o-z,{0,1,0},M_BLADE,rgb(104,142,78),{0,1},250);m.vert(c+o+z,{0,1,0},M_BLADE,rgb(104,142,78),{1,1},250);m.tri(q,q+2,q+1);} return;}
+    if(segments>1&&pick>.985f&&clump<.60f&&(stSeasonNow()==1||stSeasonNow()==2)){vgFlower(m,p,g.r(.035f,.06f)*unit,.0125f*unit,g.r(-.3f,.3f),rgb(244,242,234),rgb(232,186,50));return;}
+    vgBlade(m,p,g.r(.028f,.062f)*(.8f+.5f*clump)*unit,g.r(.009f,.017f)*wide*unit,yaw,g.r(-1.1f,1.1f),green[g.i(6)],1,0); return;
   }
   static const uint32_t dry[6]={rgb(212,174,104),rgb(194,158,92),rgb(218,186,124),rgb(182,150,84),rgb(160,142,74),rgb(124,130,60)},fresh[6]={rgb(164,146,76),rgb(126,134,62),rgb(190,158,90),rgb(204,170,104),rgb(140,138,68),rgb(210,178,116)};
   const uint32_t leaf=(turf==VT_MEADOW?dry:fresh)[g.i(6)]; const float tall=.65f+.6f*clump;
@@ -494,8 +545,8 @@ static void vgTurfMesh(Mesh&m,int turf,int patch){
     Rng g{hash2(i,turf*71+patch/VP_BLOCK*patch*13+5)}; const v3 p{g.r(-.5f,.5f)*reach,0,g.r(-.5f,.5f)*reach};
     vgTurfPlant(m,turf,p,g,stride==1?1.f:sqrtf((float)stride)*1.25f,patch==VP_FAR||patch==VP_MID?1:2);
   }
-  if(turf==VT_LAWN&&patch<=VP_BLOCK)for(int i=0;i<(int)(size*size*.7f);i++){
-    Rng g{hash2(i,977+patch)}; static const uint32_t fallen[4]={rgb(196,150,60),rgb(168,110,48),rgb(204,176,84),rgb(140,96,54)};
+  if(turf==VT_LAWN&&patch<=VP_BLOCK)for(int i=0;i<(int)(size*size*(stSeasonNow()==3?4.5f:stSeasonNow()==0?1.1f:.12f));i++){
+    Rng g{hash2(i,977+patch)}; static const uint32_t gold[4]={rgb(198,154,72),rgb(172,114,56),rgb(206,180,96),rgb(146,102,62)},brown[4]={rgb(128,98,66),rgb(108,82,58),rgb(146,116,78),rgb(96,74,54)}; const uint32_t*fallen=stSeasonNow()==3?gold:brown;
     const float a=g.r(0,2*PI),s=g.r(.03f,.055f)/vgScale; const v3 c{g.r(-.5f,.5f)*reach,g.r(.02f,.05f)/vgScale,g.r(-.5f,.5f)*reach},x{cosf(a)*s,g.r(-.3f,.3f)*s,sinf(a)*s},z{-sinf(a)*s*.6f,0,cosf(a)*s*.6f}; const uint32_t col=fallen[g.i(4)];
     const uint32_t k=m.vert(c-x,{0,1,0},M_BLADE,col,{.5f,.9f}); m.vert(c+z,{0,1,0},M_BLADE,col,{.5f,.9f}); m.vert(c+x,{0,1,0},M_BLADE,shade(col,.85f),{.5f,.9f}); m.vert(c-z,{0,1,0},M_BLADE,col,{.5f,.9f}); m.tri(k,k+1,k+2);m.tri(k,k+2,k+3);
   }
@@ -548,7 +599,7 @@ static void vgGatherTurf(v2 e){
 }
 static void vgDrawTurf(v2 e){
   VegMeadow&f=vgMeadow; if(gCam.eye.y>vgTurfRange||gWorld.snowCover>.45f)return;
-  if(!f.mesh[0][0])for(int t=0;t<VT_COUNT;t++)for(int p=0;p<VP_COUNT;p++){Mesh m;if(p<VP_FIELD)vgTurfMesh(m,t,p);else if(t==VT_MEADOW)vgFieldMesh(m);f.mesh[t][p]=rdUpload(m);}
+  static int season=-1; if(!f.mesh[0][0]||season!=stSeasonNow()){season=stSeasonNow();for(int t=0;t<VT_COUNT;t++)for(int p=0;p<VP_COUNT;p++){Mesh m;if(p<VP_FIELD)vgTurfMesh(m,t,p);else if(t==VT_MEADOW)vgFieldMesh(m);if(f.mesh[t][p])rdFree(f.mesh[t][p]);f.mesh[t][p]=rdUpload(m);}}
   if(f.pending||len(e-f.eye)>.6f)vgGatherTurf(e);
   for(int t=0;t<VT_COUNT;t++)for(int p=0;p<VP_COUNT;p++)if(f.count[t][p])rdInst(f.mesh[t][p],f.at[t][p],f.tint[t][p],f.count[t][p]);
 }
@@ -561,10 +612,10 @@ void vegInit(){
 }
 void vegDraw(){
   if(gPass==PS_SHADOW_DYN)return; VegForest&f=vgForest; const v2 e{gCam.eye.x,gCam.eye.z};
-  if(gPass==PS_MAIN&&f.season!=stSeasonNow())vgBuildForest();
+  if(gPass==PS_MAIN&&f.season!=stSeasonNow()){vgBuildForest();f.eye={1e9f,1e9f};}
   if(len(e-f.eye)>5)vgGatherForest(e);
   for(int k=0;k<VG_KINDS;k++)for(int l=0;l<VG_LODS;l++){
-    const int b=k*VG_LODS+l,n=f.start[b+1]-f.start[b]; if(n&&(gPass==PS_MAIN||l<VL_HORIZON))rdInst(f.mesh[k][l],&f.at[f.start[b]],&f.tint[f.start[b]],n);
+    const int b=k*VG_LODS+l,n=f.start[b+1]-f.start[b]; if(n&&(gPass==PS_MAIN||l<VL_HORIZON))rdInst(gPass==PS_MAIN?f.mesh[k][l]:f.caster[k]?f.caster[k]:f.mesh[k][std::min(l+1,(int)VL_FAR)],&f.at[f.start[b]],&f.tint[f.start[b]],n);
   }
   if(gPass==PS_MAIN&&!rdRefl&&gState!=GS_LOOK)vgDrawTurf(e);
 }

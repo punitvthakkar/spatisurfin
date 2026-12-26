@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<title>Späti Surfin</title>
+<title>Spätisurfintin</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="description" content="Skate, cycle, kite and fly through a living Berlin, from Tempelhofer Feld to the Brandenburger Tor. Plays in the browser on phones and computers.">
+<meta name="description" content="Skate, cycle, kite and fly through a living Berlin, from Tempelhofer Feld to Brandenburger Tor and on foot to Alexanderplatz. Plays in the browser on phones and computers.">
 <meta name="theme-color" content="#17113F"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
 <style>
@@ -16,10 +16,10 @@ button{font:inherit;font-size:20px;font-weight:700;border:0;border-radius:99px;p
 a{color:#ffd9a0}small{opacity:.72;max-width:44em}#probe{position:fixed;visibility:hidden;padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);padding-top:env(safe-area-inset-top)}
 </style></head><body>
 <canvas id="canvas" tabindex="0"></canvas><div id="probe"></div>
-<div id="start"><img src="icon.png" alt=""><h1>Späti Surfin</h1>
-<p>Skate, cycle, kite and fly through a real Berlin, from Tempelhofer Feld to the Brandenburger Tor. Left thumb moves, right thumb looks. Tap things to use them.</p>
+<div id="start"><img src="icon.png" alt=""><h1>Spätisurfintin</h1>
+<p>Skate, cycle, kite and fly through a real Berlin, from Tempelhofer Feld to Brandenburger Tor and on foot to Alexanderplatz. Left thumb moves, right thumb looks. Tap things to use them.</p>
 <button id="go" disabled>Loading…</button>
-<small id="note">About 24 MB, once. Best on a recent phone, held sideways. <a href="SpaetiSurfin.apk" download>Android app (sharper, faster)</a><br>Map data © OpenStreetMap contributors (ODbL). Aerial photos: Geoportal Berlin 2024 (dl-de/zero-2-0). Textures: Poly Haven, ambientCG (CC0).</small></div>
+<small id="note">About 24 MB, once. Best on a recent phone, held sideways. <a href="Spatisurfintin.apk" download>Android app (sharper, faster)</a><br>Map data © OpenStreetMap contributors (ODbL). Aerial photos: Geoportal Berlin 2024 (dl-de/zero-2-0). Textures: Poly Haven, ambientCG (CC0).</small></div>
 <script>
 'use strict';
 const cv=document.getElementById('canvas'),go=document.getElementById('go'),start=document.getElementById('start'),probe=document.getElementById('probe');
@@ -35,7 +35,7 @@ window.gameSize=function(){
 window.gameReady=function(){ready=true;go.disabled=false;go.textContent='Play';};
 window.gameFail=function(m){go.textContent='Not supported';document.getElementById('note').textContent=m;};
 var Module={canvas:cv,noExitRuntime:true,print:t=>console.log(t),printErr:t=>console.warn(t),
-  preRun:[function(){FS.mkdir('/save');FS.mount(IDBFS,{},'/save');addRunDependency('save');FS.syncfs(true,()=>removeRunDependency('save'));}],
+  preRun:[function(){FS.mkdir('/tin');FS.mount(IDBFS,{},'/tin');addRunDependency('save');FS.syncfs(true,()=>removeRunDependency('save'));}],
   setStatus:t=>{const m=/\((\d+)\/(\d+)\)/.exec(t||'');if(m&&!ready)go.textContent='Loading '+Math.round(100*m[1]/m[2])+' %';else if(!ready)go.textContent='Building Berlin…';}};
 const pos=(x,y)=>rot?[y*dpr,(W-x)*dpr]:[x*dpr,y*dpr];
 function send(type,id,x,y){if(!ready||!started)return;const p=pos(x,y);Module._webTouch(type,id,p[0],p[1]);}

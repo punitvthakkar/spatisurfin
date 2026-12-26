@@ -1,34 +1,69 @@
-# Späti Surfin
+# Spätisurfintin
 
-Skate, cycle, kite and fly through a living Berlin, from Tempelhofer Feld to the Brandenburger Tor.
+Späti Surfin with the look of an adventure film: cartoon shapes, real surfaces, film-noir light and a camera that feels held by hand. Same game, controls and menus, in one C++20 program with no engine and no libraries.
 
-**Play in the browser: https://punitvthakkar.github.io/spatisurfin/** (phone, held sideways, or computer)
-**Mac app: see [Releases](https://github.com/punitvthakkar/spatisurfin/releases)** (Apple silicon, macOS 14 or newer)
-**Android app: [SpaetiSurfin.apk](SpaetiSurfin.apk)** (Android 12 or newer; sharper and faster than the browser version)
+You can now walk, skate, cycle or drive from the Siegessäule through Brandenburger Tor and along Unter den Linden to Museum Island, Alexanderplatz and Fischerinsel without a menu or loading screen.
 
-**New in 2.0:** Tempelhofer Feld with kite landboarding, kites, paragliding, windskating, land yachts, skates, a loop run and frisbee; the Tiergarten with the Siegessäule, Brandenburger Tor and Reichstag; new light, clouds, trees and grass; your own character; one menu for everything.
+## Look
 
-Museum Island with ESMT Berlin and the Rotes Rathaus, the Inselbrücke with its harbour and restaurant boat, Alexanderplatz, Kottbusser Tor and Schönhauser Allee, built from OpenStreetMap data. It opens at Berlin's current time of day. Every parked bike and scooter can be ridden, all 103 Spätis can be entered, and the U1 can be boarded. No accounts, no tracking, no network use after loading.
+Cartoon shapes, real surfaces, dramatic light.
+
+| What | Where |
+|---|---|
+| Real stone, plaster and brick with relief, soot and rain streaks | `rdFS` in `src/20_render.inc` |
+| Carved ornament (capitals, friezes, eagles, railings), drawn by code at start-up | `src/16_relief.inc`, material `M_RELIEF` |
+| Statues, sculpted by code from simple solids and shared wherever they stand; no model files | `src/17_sculpt.inc` (method), `18_figures.inc`, `19_groups.inc`, `19_myth.inc` |
+| People: 16 sculpted heads, 32 characters with their own clothes and belongings, winter clothes when it is cold | `src/50_player.inc`, `src/51_look.inc` |
+| Light bouncing between surfaces, light in the air, camera lens (Mac) | `rdBounceFS`, `rdAirFS`, `rdFinalFS` |
+| Night: pools of lamplight, floodlit landmarks, damp streets, furnished rooms behind windows | `lamps`, `room` in `rdFS` |
+| Film colours: warm light, muted greens and blues, lifted blacks | `grade` |
+| Small glow on phones and in the browser | `rdGlowFS` |
+
+## Places
+
+| Place | File |
+|---|---|
+| Berliner Schloss with the Schlüterhof you can walk into | `src/52_schloss.inc` |
+| Berliner Dom, Altes Museum, Lustgarten | `src/53_dom.inc` |
+| Alte Nationalgalerie, Neues Museum, James-Simon-Galerie, colonnades | `src/54_museen.inc` |
+| Bode-Museum, Pergamonmuseum, Schlossbrücke | `src/55_bode.inc` |
+| Brandenburger Tor, Reichstag | `src/86_regierung.inc` |
+| Neptunbrunnen | `src/42_landmarks.inc`, figures in `src/19_myth.inc` |
+| Spree terraces | `src/48_ufer.inc` |
+| U-Bahn entrances with stairs you can walk down | `src/41_street.inc` |
+
+## Things to do
+
+- Sit almost anywhere: benches, steps, quays, fountain rims, lawns. Use again on a lawn to lie down. Lean on railings.
+- 35 activities all over the city, from skimming stones, feeding ducks and petting dogs to street pianos, table tennis and rescuing kites (`src/67_play.inc`).
+- 12 hidden brass ships on each map. Each one hints at the next.
 
 ## Controls
 
-| | |
-|---|---|
-| Left thumb, anywhere | Move: point where you want to go |
-| Right thumb, drag | Look |
-| Jump object, bottom right | Press to charge, let go to pop. Works on the board, on foot and in every vehicle. Flick on the right side in the air for tricks |
-| Tap a bike, car, door or train, or double-tap right | Use it |
-| Pause button, top right | Places, your look, time and weather, settings, memories |
-| Computer | Mouse to look and tap, WASD to move, Space to pop, E to use, Esc to pause |
+| | Touch | Computer |
+|---|---|---|
+| Move | Left thumb, anywhere | WASD |
+| Look | Right thumb, drag | Mouse |
+| Jump or ollie | Jump object, bottom right | Space |
+| Use, sit, play, talk | Tap the prompt | E |
+| Skateboard on or off | Little deck, bottom right | F |
+| Menu | Pause button, top right | Esc |
 
-## Source
+## Build
 
-The whole game is one C++ file, [`spatistories.cpp`](spatistories.cpp), for Android (OpenGL ES 3.2), the browser (WebGL 2) and a Mac test harness. No engine, no libraries.
+| Target | Command | Result |
+|---|---|---|
+| All three | `EMSDK=/path/to/emsdk ./ship.sh` | see below |
+| Mac | `mac/build_mac.sh` | `mac/Spatisurfintin.app` |
+| Android | `android/build.sh` | `Spatisurfintin.apk` |
+| Web | `./build_web.sh` (needs `em++`) | `index.html`, `game.js`, `game.wasm`, `game.data` |
 
-- `index.html`, `game.js`, `game.wasm`, `game.data`: the browser version, built by `build_web.sh` with [Emscripten](https://emscripten.org)
-- `SpaetiSurfin.apk`: the Android version, signed with a debug key
+Tests: `android/build.sh mac`, then `tools/test.sh` and `tools/test.sh sittest stairtest playtest` (gameplay), `tools/shot.sh 16:45,12-26,cloudy@skate` (pictures) `tools/webtest.sh` (browser), `tools/androidtest.sh` (connected phone or emulator) and `tools/mem.sh mac/Spatisurfintin.app` (real memory, graphics included).
+
+Edit the parts in `src/`; the build joins them into one file.
 
 ## Credits
 
-Map data © OpenStreetMap contributors, [ODbL](https://www.openstreetmap.org/copyright). Textures: Poly Haven and ambientCG (CC0). Aerial photos: Geoportal Berlin, Digitale farbige TrueOrthophotos 2024 (dl-de/zero-2-0). Menu font: Barlow (SIL Open Font License).
-A fan project. Not affiliated with BVG, Lime, Bolt, ESMT Berlin or any other brand or place shown.
+Map data © OpenStreetMap contributors (ODbL). Aerial photos: Geoportal Berlin, Digitale farbige TrueOrthophotos 2024 (dl-de/zero-2-0). Textures and leaves: Poly Haven and ambientCG (CC0), listed in `CREDITS-textures.md`. Menu font: Barlow (SIL Open Font License).
+
+Characters and designs are original. This project is not connected to Hergé, Moulinsart or the film.

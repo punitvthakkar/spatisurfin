@@ -938,7 +938,7 @@ void kites(Crowd& crowd) {
     if (dist > 900) continue;
     float grow = std::max(1.f, dist / 260);
     if (rdVisible(f.kite, 5 * grow)) rdDrawAt(gT.kite[f.kind], trs(f.kite, yaw, -.55f, .18f * sinf(gTime * 1.3f + i), {1.8f * grow, 1.8f * grow, 1.8f * grow}), f.col);
-    if (dist < 160) rdDrawAt(gT.line, trs(hand, yaw, asinf(to.y / L), 0, {.006f, .006f, L}));
+    if (dist < 160) rdDrawAt(gT.line, trs(hand, yaw, asinf(to.y / L), 0, {std::max(.006f, dist * .0005f), std::max(.006f, dist * .0005f), L}));
   }
 }
 

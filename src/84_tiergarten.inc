@@ -1,11 +1,10 @@
 struct TgwRing{ v3 p; float rx,ry,fold; };
 struct TgwFig{ Mesh*m; LmF f; float s; uint8_t mat; uint32_t col; int seg;
   v3 at(float x,float y,float z)const{ return f.at(x*s,y*s,z*s); } };
-struct TgwPose{ bool robe; v3 elbowL,handL,elbowR,handR; int hat; bool cape,beard; };
 struct TgwStatue{ v2 p; float yaw,scale,base; uint8_t kind; uint32_t tint; };
 struct TgwLamp{ v2 p; float yaw; uint8_t type; };
 struct TgwFloat{ v2 p; float phase,reach; uint8_t kind; };
-enum TgwKind{ TK_MARSHAL,TK_CHANCELLOR,TK_QUEEN,TK_KING,TK_NYMPH,TK_POET,TK_SEATED,TK_HUNTER,TK_BISON,TK_BOAR,TK_HOUND,TK_FOX,TK_HARE,TK_LION,TK_RIVER,TK_COUNT };
+enum TgwKind{ TK_BISON=ST_COUNT,TK_BOAR,TK_HOUND,TK_FOX,TK_HARE,TK_END };   // below ST_COUNT: the shared statues
 enum TgwFloatKind{ TF_BOAT,TF_SWAN,TF_DUCK,TF_KINDS };
 const int TGW_LAMPS=6;
 
@@ -15,20 +14,20 @@ static const v2 tgwTemple[4]={{-487.8f,-77.1f},{-479.9f,-9.1f},{-244.6f,-34.6f},
 static const v2 tgwPalace{-187.f,-390.6f},tgwOval{-294.6f,-251.8f},tgwTank{-1481.f,161.f},tgwTeahouse{-493.9f,-348.f},tgwLoeweA{-659.f,179.1f},tgwLoeweB{-676.f,171.1f},tgwCafe{-745.f,390.f};
 static const uint32_t tgwRedGranite=rgb(196,120,104),tgwBronze=rgb(96,84,62),tgwPatina=rgb(108,138,118),tgwMarbleCol=rgb(240,238,232),tgwGold=rgb(246,178,44),tgwIron=rgb(44,52,48),tgwWhite=rgb(250,248,242);
 static const TgwStatue tgwStatues[]={
-  {{-389.6f,-208.9f},2.98f,3.35f,7.2f,TK_CHANCELLOR,tgwPatina},{{-329.f,-159.7f},3.48f,2.75f,4.6f,TK_KING,tgwMarbleCol},{{-429.5f,-145.7f},2.51f,2.2f,4.2f,TK_MARSHAL,tgwPatina},
-  {{613.1f,353.4f},.1f,1.45f,3.4f,TK_QUEEN,tgwMarbleCol},{{608.9f,268.9f},3.1f,1.5f,3.6f,TK_KING,tgwMarbleCol},{{665.4f,393.4f},-.9f,1.4f,2.2f,TK_MARSHAL,tgwMarbleCol},
-  {{66.2f,-12.2f},2.2f,1.25f,1.7f,TK_NYMPH,tgwMarbleCol},{{138.f,130.9f},2.4f,1.5f,2.2f,TK_POET,tgwMarbleCol},{{431.5f,435.f},3.14f,1.4f,1.5f,TK_SEATED,tgwMarbleCol},
-  {{-489.f,460.6f},.4f,1.5f,1.5f,TK_POET,tgwMarbleCol},{{-357.3f,420.8f},.3f,1.4f,1.4f,TK_NYMPH,tgwMarbleCol},
-  {{-474.f,74.7f},.8f,1.35f,1.5f,TK_BISON,tgwBronze},{{-466.f,81.f},.8f,1.3f,1.5f,TK_BOAR,tgwBronze},{{-464.4f,82.6f},.8f,1.3f,1.5f,TK_HUNTER,tgwBronze},{{-475.6f,73.2f},.8f,1.3f,1.5f,TK_HUNTER,tgwBronze},
-  {{-622.5f,269.7f},-2.3f,1.5f,1.5f,TK_FOX,tgwBronze},{{-621.f,268.2f},-2.3f,1.3f,1.5f,TK_HUNTER,tgwBronze},{{-613.2f,276.4f},-2.3f,1.6f,1.5f,TK_HARE,tgwBronze},{{-611.8f,275.f},-2.3f,1.3f,1.5f,TK_HOUND,tgwBronze},
-  {{239.4f,-327.7f},2.6f,1.4f,1.5f,TK_RIVER,tgwMarbleCol},{{251.7f,-324.3f},3.1f,1.4f,1.5f,TK_RIVER,tgwMarbleCol},{{266.2f,-329.f},-2.7f,1.4f,1.5f,TK_RIVER,tgwMarbleCol},{{272.2f,-337.4f},-1.9f,1.4f,1.5f,TK_RIVER,tgwMarbleCol},
-  {{407.1f,-300.4f},2.6f,1.35f,1.8f,TK_HUNTER,tgwMarbleCol},{{420.4f,-293.5f},-1.4f,1.35f,1.8f,TK_MARSHAL,tgwMarbleCol},{{410.9f,-275.8f},-.2f,1.35f,1.8f,TK_NYMPH,tgwMarbleCol},{{396.9f,-283.8f},1.4f,1.35f,1.8f,TK_HUNTER,tgwMarbleCol},
-  {{624.9f,-226.9f},.6f,1.4f,1.4f,TK_HUNTER,tgwPatina},{{-332.9f,-338.4f},1.f,1.1f,.9f,TK_HOUND,tgwBronze}};
+  {{-389.6f,-208.9f},2.98f,3.35f,7.2f,ST_KING,tgwPatina},{{-329.f,-159.7f},3.48f,2.75f,4.6f,ST_SCHOLAR,tgwMarbleCol},{{-429.5f,-145.7f},2.51f,2.2f,4.2f,ST_KING,tgwPatina},
+  {{613.1f,353.4f},.1f,1.45f,3.4f,ST_GODDESS,tgwMarbleCol},{{608.9f,268.9f},3.1f,1.5f,3.6f,ST_KING,tgwMarbleCol},{{665.4f,393.4f},-.9f,1.4f,2.2f,ST_YOUTH,tgwMarbleCol},
+  {{66.2f,-12.2f},2.2f,1.25f,1.7f,ST_MUSE,tgwMarbleCol},{{138.f,130.9f},2.4f,1.5f,2.2f,ST_SCHOLAR,tgwMarbleCol},{{431.5f,435.f},3.14f,1.4f,1.5f,ST_SEATED,tgwMarbleCol},
+  {{-489.f,460.6f},.4f,1.5f,1.5f,ST_SCHOLAR,tgwMarbleCol},{{-357.3f,420.8f},.3f,1.4f,1.4f,ST_MUSE,tgwMarbleCol},
+  {{-474.f,74.7f},.8f,1.35f,1.5f,TK_BISON,tgwBronze},{{-466.f,81.f},.8f,1.3f,1.5f,TK_BOAR,tgwBronze},{{-464.4f,82.6f},.8f,1.3f,1.5f,ST_YOUTH,tgwBronze},{{-475.6f,73.2f},.8f,1.3f,1.5f,ST_YOUTH,tgwBronze},
+  {{-622.5f,269.7f},-2.3f,1.5f,1.5f,TK_FOX,tgwBronze},{{-621.f,268.2f},-2.3f,1.3f,1.5f,ST_YOUTH,tgwBronze},{{-613.2f,276.4f},-2.3f,1.6f,1.5f,TK_HARE,tgwBronze},{{-611.8f,275.f},-2.3f,1.3f,1.5f,TK_HOUND,tgwBronze},
+  {{239.4f,-327.7f},2.6f,1.4f,1.5f,ST_RIVERGODDESS,tgwMarbleCol},{{251.7f,-324.3f},3.1f,1.4f,1.5f,ST_RIVERGODDESS,tgwMarbleCol},{{266.2f,-329.f},-2.7f,1.4f,1.5f,ST_RIVERGODDESS,tgwMarbleCol},{{272.2f,-337.4f},-1.9f,1.4f,1.5f,ST_RIVERGODDESS,tgwMarbleCol},
+  {{407.1f,-300.4f},2.6f,1.35f,1.8f,ST_YOUTH,tgwMarbleCol},{{420.4f,-293.5f},-1.4f,1.35f,1.8f,ST_WARRIOR,tgwMarbleCol},{{410.9f,-275.8f},-.2f,1.35f,1.8f,ST_MUSE,tgwMarbleCol},{{396.9f,-283.8f},1.4f,1.35f,1.8f,ST_ATHENA,tgwMarbleCol},
+  {{624.9f,-226.9f},.6f,1.4f,1.4f,ST_YOUTH,tgwPatina},{{-332.9f,-338.4f},1.f,1.1f,.9f,TK_HOUND,tgwBronze}};
 static const v2 tgwLawns[]={{-560,-230},{-548,-222},{-600,-260},{-610,-282},{-530,120},{-520,132},{-545,118},{-150,60},{-140,72},{60,300},{72,292},{230,60},{250,66},{420,60},{436,70},{-250,130},{-262,138}};
 
 struct TgwWorld{ int map=-1,cafe=-1; std::vector<uint8_t> owned; std::vector<TgwLamp> lamps; std::vector<TgwFloat> floats; };
 static TgwWorld tgwW;
-static GpuMesh tgwStatueMesh[TK_COUNT],tgwFloatMesh[TF_KINDS],tgwLampPost[TGW_LAMPS],tgwLampGlass[TGW_LAMPS],tgwRabbitMesh;
+static GpuMesh tgwStatueMesh[TK_END-ST_COUNT],tgwFloatMesh[TF_KINDS],tgwLampPost[TGW_LAMPS],tgwLampGlass[TGW_LAMPS],tgwRabbitMesh;
 
 static void tgwLoft(Mesh&m,const TgwRing*r,int n,v3 side,int seg,uint8_t mat,uint32_t col,int folds=0){
   v3 P[20][33]; seg=std::min(seg,32); n=std::min(n,20);
@@ -44,63 +43,7 @@ static void tgwLoft(Mesh&m,const TgwRing*r,int n,v3 side,int seg,uint8_t mat,uin
 static void tgwDisc(Mesh&m,v3 c,float r,int seg,uint8_t mat,uint32_t col,float k=.5f){
   uint32_t b=m.vert(c,{0,1,0},mat,col,{r*k,r*k}); for(int i=0;i<=seg;i++){ float a=2*PI*i/seg; v2 d{cosf(a)*r,-sinf(a)*r}; m.vert(c+v3{d.x,0,d.y},{0,1,0},mat,col,{(d.x+r)*k,(d.y+r)*k}); if(i)m.tri(b,b+i,b+i+1); } }
 
-static void tgwLimb(const TgwFig&g,v3 a,v3 b,v3 c,float r0,float r1,float r2){
-  v3 e=lerp(a,b,.5f),h=c+norm(c-b)*(r2*2.6f);
-  TgwRing q[7]={{g.at(a.x,a.y,a.z),r0*.7f*g.s,r0*.7f*g.s,0},{g.at(e.x,e.y,e.z),r0*g.s,r0*g.s,0},{g.at(b.x,b.y,b.z),r1*g.s,r1*g.s,0},{g.at(lerp(b.x,c.x,.4f),lerp(b.y,c.y,.4f),lerp(b.z,c.z,.4f)),r1*1.05f*g.s,r1*g.s,0},{g.at(c.x,c.y,c.z),r2*g.s,r2*g.s,0},{g.at(lerp(c.x,h.x,.5f),lerp(c.y,h.y,.5f),lerp(c.z,h.z,.5f)),r2*1.35f*g.s,r2*.9f*g.s,0},{g.at(h.x,h.y,h.z),r2*.3f*g.s,r2*.3f*g.s,0}};
-  tgwLoft(*g.m,q,7,g.f.r,std::max(5,g.seg/2),g.mat,g.col); }
-
-static void tgwColumnLoft(const TgwFig&g,const float(*q)[5],int n,float x,int seg,int folds){
-  TgwRing r[20]; for(int i=0;i<n;i++)r[i]={g.at(x,q[i][0],q[i][1]),q[i][2]*g.s,q[i][3]*g.s,q[i][4]};
-  tgwLoft(*g.m,r,n,g.f.r,seg,g.mat,g.col,folds); }
-
-static void tgwHead(const TgwFig&g,float y,float z,int hat,bool beard){
-  const float q[9][5]={{y-.07f,z-.01f,.056f,.058f,0},{y,z,.052f,.056f,0},{y+.03f,z+.02f,.062f,.076f,0},{y+.08f,z+.018f,.074f,.092f,0},{y+.14f,z+.01f,.079f,.099f,0},{y+.19f,z,.078f,.099f,0},{y+.235f,z-.005f,.062f,.08f,0},{y+.262f,z-.006f,.034f,.044f,0},{y+.268f,z-.006f,.002f,.002f,0}};
-  tgwColumnLoft(g,q,9,0,g.seg,0);
-  const float hair[6][5]={{y+.03f,z-.045f,.05f,.04f,.08f},{y+.1f,z-.035f,.088f,.075f,.06f},{y+.17f,z-.022f,.092f,.092f,.05f},{y+.225f,z-.012f,.078f,.09f,.05f},{y+.268f,z-.008f,.042f,.05f,.04f},{y+.278f,z-.008f,.002f,.002f,0}};
-  tgwColumnLoft(g,hair,6,0,g.seg,7);
-  TgwRing nose[3]={{g.at(0,y+.135f,z+.1f),.009f*g.s,.006f*g.s,0},{g.at(0,y+.1f,z+.122f),.015f*g.s,.012f*g.s,0},{g.at(0,y+.088f,z+.108f),.004f*g.s,.004f*g.s,0}};
-  tgwLoft(*g.m,nose,3,g.f.r,5,g.mat,g.col);
-  if(beard){ const float b[4][5]={{y-.05f,z+.075f,.01f,.008f,0},{y,z+.07f,.05f,.035f,.1f},{y+.05f,z+.065f,.062f,.045f,.08f},{y+.075f,z+.07f,.03f,.02f,0}}; tgwColumnLoft(g,b,4,0,g.seg,6); }
-  if(hat==1){ const float h[7][5]={{y+.13f,z+.0f,.115f,.145f,0},{y+.15f,z,.1f,.122f,0},{y+.2f,z,.095f,.115f,0},{y+.27f,z,.07f,.082f,0},{y+.3f,z,.02f,.02f,0},{y+.36f,z,.012f,.012f,0},{y+.44f,z,.002f,.002f,0}}; tgwColumnLoft(g,h,7,0,g.seg,0); }
-  if(hat==2)for(int i=0;i<18;i++){ float a=2*PI*i/18; v3 c=g.at(cosf(a)*.09f,y+.18f,z+sinf(a)*.112f),t=g.at(cosf(a+.45f)*.108f,y+.215f,z+sinf(a+.45f)*.13f); TgwRing l[3]={{c,.004f*g.s,.004f*g.s,0},{lerp(c,t,.5f),.02f*g.s,.008f*g.s,0},{t,.002f*g.s,.002f*g.s,0}}; tgwLoft(*g.m,l,3,g.f.r,4,g.mat,g.col); } }
-
-static void tgwHuman(const TgwFig&g,const TgwPose&P){
-  if(P.robe){
-    const float q[12][5]={{0,.02f,.31f,.27f,.13f},{.06f,.02f,.30f,.26f,.13f},{.3f,.03f,.245f,.215f,.11f},{.55f,.05f,.215f,.19f,.09f},{.8f,.02f,.205f,.165f,.06f},{.97f,0,.195f,.15f,.05f},{1.1f,0,.145f,.115f,.03f},{1.22f,.01f,.16f,.125f,.02f},{1.34f,.025f,.18f,.135f,.015f},{1.45f,0,.17f,.105f,0},{1.52f,-.01f,.09f,.07f,0},{1.57f,0,.054f,.056f,0}};
-    tgwColumnLoft(g,q,12,0,g.seg*2,11);
-    const float sash[6][5]={{.9f,.0f,.215f,.17f,.05f},{1.f,.01f,.21f,.165f,.09f},{1.06f,.01f,.18f,.145f,.09f},{1.1f,0,.16f,.13f,.06f},{1.14f,0,.158f,.128f,.04f},{1.16f,0,.14f,.11f,0}};
-    tgwColumnLoft(g,sash,6,0,g.seg,8);
-  } else {
-    for(int k=-1;k<=1;k+=2){ float x=k*.105f,z=k>0?.09f:-.02f;
-      const float leg[9][5]={{.0f,z+.06f,.052f,.13f,0},{.05f,z+.055f,.052f,.125f,0},{.1f,z+.01f,.05f,.062f,0},{.28f,z,.062f,.068f,0},{.42f,z,.07f,.072f,0},{.5f,z+.015f,.064f,.07f,0},{.52f,z+.01f,.072f,.078f,0},{.75f,z*.5f,.088f,.095f,0},{.98f,0,.1f,.11f,0}};
-      tgwColumnLoft(g,leg,9,x,g.seg,0); }
-    const float coat[13][5]={{.56f,-.01f,.25f,.2f,.06f},{.6f,-.01f,.245f,.195f,.06f},{.8f,-.005f,.22f,.17f,.04f},{.96f,0,.195f,.15f,.02f},{1.06f,0,.165f,.13f,0},{1.08f,0,.176f,.14f,0},{1.13f,0,.176f,.14f,0},{1.15f,0,.166f,.13f,0},{1.28f,.015f,.19f,.14f,0},{1.38f,.015f,.205f,.138f,0},{1.46f,0,.19f,.11f,0},{1.52f,-.01f,.085f,.075f,0},{1.57f,0,.062f,.064f,0}};
-    tgwColumnLoft(g,coat,13,0,g.seg*2,9);
-    for(int k=-1;k<=1;k+=2){ TgwRing ep[3]={{g.at(k*.13f,1.475f,0),.03f*g.s,.06f*g.s,0},{g.at(k*.2f,1.48f,0),.03f*g.s,.075f*g.s,0},{g.at(k*.255f,1.45f,0),.01f*g.s,.03f*g.s,0}}; tgwLoft(*g.m,ep,3,{0,1,0},8,g.mat,g.col); }
-  }
-  tgwLimb(g,{-.185f,1.45f,0},P.elbowL,P.handL,P.robe?.056f:.072f,P.robe?.043f:.058f,.032f);
-  tgwLimb(g,{.185f,1.45f,0},P.elbowR,P.handR,P.robe?.056f:.072f,P.robe?.043f:.058f,.032f);
-  if(P.cape){ const float c[7][5]={{.05f,-.24f,.33f,.05f,.2f},{.35f,-.22f,.31f,.055f,.17f},{.8f,-.17f,.28f,.055f,.12f},{1.15f,-.11f,.25f,.06f,.07f},{1.38f,-.06f,.235f,.075f,.03f},{1.49f,-.03f,.18f,.07f,0},{1.53f,-.01f,.1f,.06f,0}}; tgwColumnLoft(g,c,7,0,g.seg*2,10); }
-  tgwHead(g,1.6f,.015f,P.hat,P.beard); }
-
 static void tgwRod(const TgwFig&g,v3 a,v3 b,float r){ g.m->tube(g.at(a.x,a.y,a.z),g.at(b.x,b.y,b.z),r*g.s,std::max(5,g.seg/2),g.mat,g.col); }
-
-static void tgwWing(const TgwFig&g,float side){
-  for(int layer=0;layer<2;layer++)for(int i=0;i<12;i++){
-    float t=i/11.f,a=lerp(-1.25f,1.15f,t),L=(layer?.42f:.95f)*lerp(.62f,1.15f,t);
-    v3 root{side*lerp(.08f,.5f,t),lerp(1.28f,1.86f,sqrtf(t)),lerp(-.12f,-.36f,t)-layer*-.035f},dir{side*cosf(a)*.72f,sinf(a),-.42f*cosf(a)};
-    v3 p[4]={root,root+dir*(L*.35f),root+dir*(L*.8f)+v3{0,.02f,-.03f},root+dir*L+v3{0,.05f,-.05f}};
-    const float w[4]={.035f,.062f,.055f,.006f}; TgwRing r[4];
-    for(int k=0;k<4;k++)r[k]={g.at(p[k].x,p[k].y,p[k].z),w[k]*g.s,.012f*g.s,0};
-    v3 flat=norm(g.f.r*(-sinf(a)*side)+v3{0,cosf(a)*.8f,0}); tgwLoft(*g.m,r,4,flat,6,g.mat,g.col); } }
-
-static void tgwVictoria(const LmF&F,float y,float scale,int lod){
-  TgwFig g{F.m,lmSub(F,0,y,0,0),scale,M_CARPAINT,tgwGold,lod?7:14};
-  tgwHuman(g,{true,{-.42f,1.3f,.12f},{-.5f,1.52f,.3f},{.36f,1.72f,.1f},{.42f,2.06f,.2f},1,true,false});
-  tgwWing(g,-1); tgwWing(g,1);
-  int n=lod?8:20; for(int i=0;i<n;i++){ float a=2*PI*i/n,b=2*PI*(i+1)/n; tgwRod(g,{.44f+cosf(a)*.13f,2.26f+sinf(a)*.13f,.22f},{.44f+cosf(b)*.13f,2.26f+sinf(b)*.13f,.22f},.026f); }
-  tgwRod(g,{-.52f,.1f,.24f},{-.5f,2.3f,.34f},.018f); tgwRod(g,{-.62f,2.42f,.34f},{-.38f,2.42f,.34f},.03f); tgwRod(g,{-.5f,2.3f,.34f},{-.5f,2.54f,.34f},.03f);
-  for(int k=0;k<4;k++){ float w=.12f*(1-k*.18f); v3 a{(k&1?1.f:-1.f)*.12f,.5f-k*.06f,-.2f},b{(k&1?1.f:-1.f)*(.3f+k*.03f),.2f,-.55f-k*.07f}; TgwRing r[3]={{g.at(a.x,a.y,a.z),w*g.s,.05f*g.s,0},{g.at((a.x+b.x)*.5f,.42f,-.4f),w*1.1f*g.s,.035f*g.s,.1f},{g.at(b.x,b.y,b.z),.01f*g.s,.01f*g.s,0}}; tgwLoft(*g.m,r,3,F.r,8,g.mat,g.col,3); } }
 
 static void tgwCannon(const LmF&F,float y,float r,float angle,float h,int lod){
   v3 o=F.o+v3{cosf(angle)*r,y,sinf(angle)*r};
@@ -110,11 +53,7 @@ static void tgwCannon(const LmF&F,float y,float r,float angle,float h,int lod){
 
 static void tgwRelief(const LmF&F,float hz,float y,int lod){
   lmBox(F,0,y-.15f,hz+.02f,6.4f,2.5f,.1f,M_COPPER,tgwBronze); if(lod)return;
-  for(int i=0;i<22;i++){ uint32_t h=hash2(i,(int)(F.yaw*100)); float x=-5.9f+i*.56f+((h&7)-3)*.03f,lean=((int)(h>>4&7)-3)*.05f,s=1.12f+(h>>8&3)*.05f;
-    TgwRing b[7]={{F.at(x-lean,y,hz+.12f),.16f*s,.1f,.1f},{F.at(x-lean*.5f,y+.5f*s,hz+.14f),.15f*s,.1f,.1f},{F.at(x,y+.95f*s,hz+.15f),.15f*s,.1f,0},{F.at(x+lean*.5f,y+1.35f*s,hz+.16f),.2f*s,.1f,0},{F.at(x+lean*.7f,y+1.5f*s,hz+.15f),.07f*s,.07f,0},{F.at(x+lean,y+1.68f*s,hz+.17f),.09f*s,.09f,0},{F.at(x+lean,y+1.82f*s,hz+.15f),.02f*s,.02f,0}};
-    tgwLoft(*F.m,b,7,F.r,7,M_COPPER,tgwBronze,5);
-    F.m->tube(F.at(x+lean*.5f,y+1.35f*s,hz+.2f),F.at(x+lean*.5f+((h>>12&1)?.42f:-.42f),y+(1.05f+(h>>14&3)*.22f)*s,hz+.2f),.05f,5,M_COPPER,tgwBronze);
-    if(h>>16&1)F.m->tube(F.at(x+.2f,y+.2f,hz+.16f),F.at(x+.32f+lean,y+2.2f,hz+.16f),.02f,4,M_COPPER,tgwBronze); } }
+  for(int i=0;i<5;i++){ float a=-6.2f+i*2.48f; relief(*F.m,F.at(a+2.48f,y-.05f,hz+.16f),F.at(a,y-.05f,hz+.16f),F.at(a,y+2.25f,hz+.16f),F.at(a+2.48f,y+2.25f,hz+.16f),(i+(int)(F.yaw*3))&1?RL_HORSES:i&2?RL_FIGURES2:RL_FIGURES,rgb(128,108,78)); } }
 
 static void tgwRailing(const LmF&F,float y,float r,int n){
   for(int i=0;i<n;i++){ float a=2*PI*i/n,b=2*PI*(i+1)/n; v3 p=F.o+v3{cosf(a)*r,y,sinf(a)*r},q=F.o+v3{cosf(b)*r,y,sinf(b)*r}; F.m->tube(p,p+v3{0,1.15f,0},.03f,5,M_STEEL_PAINT,tgwIron);
@@ -143,10 +82,10 @@ static void tgwSiegessaeule(Mesh&m,int lod){
       if(k<3)tgwCannon(F,y+.9f,r+.08f,a,4.9f,lod);
       else for(int s=0;s<(lod?1:5);s++){ float t0=(s-2.5f)/5*2*PI/20,t1=(s-1.5f)/5*2*PI/20,h0=5.4f-1.1f*cosf(t0*10),h1=5.4f-1.1f*cosf(t1*10); if(lod){t0=0;t1=2*PI/20;h0=h1=4.8f;} m.tube(F.o+v3{cosf(a+t0)*(r+.05f),y+h0,sinf(a+t0)*(r+.05f)},F.o+v3{cosf(a+t1)*(r+.05f),y+h1,sinf(a+t1)*(r+.05f)},.17f,lod?4:6,M_CARPAINT,tgwGold); } } }
   const v2 cap[8]={{2.55f,48.2f},{2.8f,48.5f},{2.8f,48.8f},{3.1f,49.2f},{3.9f,50.1f},{4.25f,50.2f},{4.25f,50.66f},{0,50.68f}}; m.lathe(F.o,cap,8,seg,M_SANDSTONE,sand);
-  if(!lod)for(int i=0;i<8;i++){ float a=2*PI*i/8; v3 d{cosf(a),0,sinf(a)},s{-d.z,0,d.x},o=F.o+d*3.15f+v3{0,48.5f,0}; TgwRing e[5]={{o,.05f,.05f,0},{o+d*.15f+v3{0,.4f,0},.28f,.2f,0},{o+d*.3f+v3{0,.9f,0},.22f,.18f,0},{o+d*.4f+v3{0,1.15f,0},.11f,.12f,0},{o+d*.55f+v3{0,1.2f,0},.02f,.02f,0}}; tgwLoft(m,e,5,s,7,M_CARPAINT,tgwGold); for(int k=-1;k<=1;k+=2){ TgwRing w[4]={{o+v3{0,.85f,0}+d*.2f,.1f,.05f,0},{o+v3{0,1.05f,0}+s*(k*.45f)+d*.25f,.24f,.05f,0},{o+v3{0,.6f,0}+s*(k*.8f)+d*.2f,.18f,.04f,0},{o+v3{0,.1f,0}+s*(k*.95f)+d*.15f,.02f,.02f,0}}; tgwLoft(m,w,4,{0,1,0},6,M_CARPAINT,tgwGold); } }
+  for(int i=0;i<8;i++){ float a=2*PI*i/8; v3 d{cosf(a),0,sinf(a)}; statuePut(ST_EAGLE,F.o+d*3.35f+v3{0,48.86f,0},yawOf(d),1.35f,tgwGold); }
   tgwRailing(F,50.66f,4.05f,lod?10:28);
   const v2 lantern[13]={{2.1f,50.66f},{2.1f,51.f},{1.85f,51.1f},{1.8f,54.f},{2.15f,54.2f},{2.15f,54.5f},{1.7f,54.7f},{1.5f,55.6f},{1.1f,56.4f},{1.25f,56.7f},{1.25f,57.1f},{.95f,57.4f},{.9f,58.3f}}; m.lathe(F.o,lantern,13,lod?12:28,M_SANDSTONE,sand); const v2 lid[2]={{.9f,58.3f},{0,58.3f}}; m.lathe(F.o,lid,2,12,M_CARPAINT,tgwGold);
-  tgwVictoria(F,58.3f,3.6f,lod);
+  statuePut(ST_VICTORIA,F.at(0,58.3f,0),F.yaw,3.6f,tgwGold);
   if(!lod){ lmSolid(F,0,0,9.9f,9.9f,0,9); mapSolid(tgwColumn,{3.6f,3.6f},tgwAxisYaw,9,50.66f,0); mapSolid(tgwColumn,{12.f,12.f},tgwAxisYaw,0,1.55f,0); } }
 
 static void tgwTunnelTemple(Mesh&m,int k,int lod){
@@ -176,7 +115,7 @@ static void tgwBellevue(Mesh&m,int lod){
   for(int i=0;i<4;i++){ v3 b=C.at(-6.3f+i*4.2f,.9f,1.1f); const v2 q[7]={{.62f,0},{.62f,.25f},{.5f,.4f},{.43f,8.9f},{.5f,9.1f},{.72f,9.9f},{.72f,10.5f}}; m.lathe(b,q,7,lod?6:18,M_PLASTER,tgwWhite); }
   for(int i=0;i<3;i++){ lmBox(C,-4.2f+i*4.2f,.9f,.92f,1.15f,3.9f,.04f,M_WINDOW,rgb(180,196,206)); lmBox(C,-4.2f+i*4.2f,6.2f,.92f,1.05f,2.9f,.04f,M_WINDOW,rgb(180,196,206)); }
   lmBox(C,0,0,2.4f,8,.3f,2.2f,M_SANDSTONE,rgb(222,214,200)); lmBox(C,0,.3f,2.f,7.6f,.3f,1.7f,M_SANDSTONE,rgb(222,214,200)); lmBox(C,0,.6f,1.6f,7.2f,.3f,1.2f,M_SANDSTONE,rgb(222,214,200));
-  for(int i=0;i<3;i++){ TgwFig g{&m,lmSub(C,(i-1)*6.6f,i==1?15.f:12.4f,.9f,(i-1)*.3f),1.45f,M_SANDSTONE,rgb(230,222,206),lod?6:10}; tgwHuman(g,{true,{-.36f,1.2f,.1f},{-.25f,1.05f,.28f},{.4f,1.3f,.1f},{.55f,1.55f,.2f},2,i==1,false}); }
+  for(int i=0;i<3;i++)lmStatue(C,(i-1)*6.6f,i==1?15.f:12.4f,.9f,2.7f,rgb(230,222,206),i==1?ST_GODDESS:ST_MUSE);
   v3 pole=lmSub(F,-1.7f,0,0,0).at(0,15.f,-1); m.tube(pole,pole+v3{0,9,0},.09f,6,M_STEEL_PAINT,rgb(240,240,240));
   const uint32_t flag[3]={rgb(24,24,24),rgb(196,24,28),rgb(246,196,20)}; v3 fx=F.r;
   for(int k=0;k<3;k++)for(int s=0;s<6;s++)for(int side=0;side<2;side++){ auto P=[&](int i,float y){ return pole+fx*(i*.55f)+F.f*(sinf(i*1.1f)*.16f*i*.3f)+v3{0,8.8f-y-i*.05f,0}; }; v3 a=P(s,(k+1)*.7f),b=P(s+1,(k+1)*.7f),c=P(s+1,k*.7f),d=P(s,k*.7f); if(side)m.quad(b,a,d,c,M_FABRIC,flag[k],{0,0},{1,1}); else m.quad(a,b,c,d,M_FABRIC,flag[k],{0,0},{1,1}); }
@@ -230,7 +169,7 @@ static void tgwLoewenbruecke(Mesh&m,int lod){
   m.box(lerp(A,B,.5f)+v3{0,y+.02f,0},{L*.5f,.07f,1.05f},yawOf(d)-PI*.5f,M_PLANKS,rgb(176,150,120));
   for(int s=-1;s<=1;s+=2){ v3 o=n*(s*1.25f); auto C=[&](float t){ return lerp(A,B,t)+o+v3{0,y+.75f+1.55f*powf(fabsf(2*t-1),2.f),0}; };
     int k=lod?6:22; for(int i=0;i<k;i++){ m.tube(C((float)i/k),C((i+1.f)/k),.045f,lod?4:7,M_STEEL_PAINT,tgwIron); v3 a=C((float)i/k),b=a; b.y=y; if(i)m.tube(b,a,.014f,4,M_STEEL_PAINT,tgwIron); } m.tube(A+o+v3{0,y+1.f,0},B+o+v3{0,y+1.f,0},.03f,5,M_STEEL_PAINT,tgwIron);
-    for(int e=0;e<2;e++){ v3 p=(e?B+d*1.1f:A-d*1.1f)+n*(s*1.75f); m.box(p+v3{0,.7f,0},{.55f,.7f,1.f},yawOf(d),M_SANDSTONE,white); m.box(p+v3{0,1.44f,0},{.64f,.06f,1.1f},yawOf(d),M_SANDSTONE,white); if(!lod)mapSolid({p.x,p.z},{.55f,1.f},yawOf(d),0,2.6f,0); } } }
+    for(int e=0;e<2;e++){ v3 p=(e?B+d*1.1f:A-d*1.1f)+n*(s*1.75f); m.box(p+v3{0,.7f,0},{.55f,.7f,1.f},yawOf(d),M_SANDSTONE,white); m.box(p+v3{0,1.44f,0},{.64f,.06f,1.1f},yawOf(d),M_SANDSTONE,white); statuePut(ST_LION,p+v3{0,1.5f,0},yawOf(e?-d:d),.85f,rgb(92,92,84)); if(!lod)mapSolid({p.x,p.z},{.55f,1.f},yawOf(d),0,2.6f,0); } } }
 
 static void tgwFlowerBed(Mesh&m,v3 c,float r0,float r1,uint32_t seed,const uint32_t*cols,int nc){
   Rng R{seed}; int n=(int)((r1*r1-r0*r0)*44);
@@ -245,12 +184,11 @@ static void tgwGardens(Mesh&m,v2 lo,v2 hi,int lod){
   int i=0; for(const Bed&b:beds){ i++; if(b.p.x<lo.x||b.p.x>=hi.x||b.p.y<lo.y||b.p.y>=hi.y)continue; v3 c{b.p.x,.1f,b.p.y}; const v2 rim[3]={{b.r1+.15f,0},{b.r1+.12f,.1f},{b.r1,.1f}}; m.lathe(c,rim,3,28,M_SANDSTONE,rgb(206,196,176)); tgwDisc(m,c+v3{0,.09f,0},b.r1,28,M_LEAFLITTER,rgb(120,98,76)); tgwFlowerBed(m,c,b.r0,b.r1,(uint32_t)i*977,pal[b.pal],3); } }
 
 static void tgwPedestal(Mesh&m,const TgwStatue&s,int lod){
-  LmF F{&m,{s.p.x,0,s.p.y},s.yaw,yawRight(s.yaw),yawFwd(s.yaw),0,0,0,lod}; float h=s.base,w=std::max(.55f,s.scale*.42f); bool red=s.kind==TK_CHANCELLOR; uint8_t mt=red?M_GRANITE:s.tint==tgwMarbleCol?M_STONE:M_SANDSTONE; uint32_t c=red?tgwRedGranite:s.tint==tgwMarbleCol?rgb(232,228,220):rgb(214,200,178);
+  LmF F{&m,{s.p.x,0,s.p.y},s.yaw,yawRight(s.yaw),yawFwd(s.yaw),0,0,0,lod}; float h=s.base,w=std::max(.55f,s.scale*.42f); bool red=s.tint==tgwPatina&&s.base>7; uint8_t mt=red?M_GRANITE:s.tint==tgwMarbleCol?M_STONE:M_SANDSTONE; uint32_t c=red?tgwRedGranite:s.tint==tgwMarbleCol?rgb(232,228,220):rgb(214,200,178);
   lmBox(F,0,0,0,w*1.9f,.22f,w*1.9f,mt,shade(c,.86f)); lmBox(F,0,.22f,0,w*1.6f,.2f,w*1.6f,mt,shade(c,.9f)); lmBox(F,0,.42f,0,w*1.28f,h*.12f,w*1.28f,mt,c); lmBox(F,0,.42f+h*.12f,0,w*1.05f,h*.88f-.8f,w*1.05f,mt,c); lmBox(F,0,h-.38f,0,w*1.16f,.14f,w*1.16f,mt,c); lmBox(F,0,h-.24f,0,w*1.26f,.24f,w*1.26f,mt,shade(c,1.04f));
-  if(!lod){ lmSolid(F,0,0,w*1.28f,w*1.28f,0,h); const char*t=red?"BISMARCK":s.kind==TK_QUEEN?"LUISE":s.kind==TK_SEATED?"RICHARD WAGNER":nullptr; if(t)textMesh(m,F.at(0,h*.62f,w*1.05f+.03f),F.f,red?.42f:.16f,rgb(150,120,60),t,M_COPPER,w*1.9f); }
-  if(red)for(int k=0;k<4;k++){ LmF S=lmSub(F,0,0,0,k*PI*.5f); lmBox(S,0,.42f,w*1.9f,w*.72f,1.35f,w*.62f,M_GRANITE,shade(tgwRedGranite,.94f)); if(lod)continue; lmSolid(S,0,w*1.9f,w*.72f,w*.62f,0,1.8f); TgwFig g{&m,lmSub(S,0,1.77f,w*1.95f,0),1.75f,M_COPPER,tgwPatina,10};
-    if(k==0)tgwHuman(g,{false,{-.42f,1.62f,0},{-.22f,1.92f,.05f},{.42f,1.62f,0},{.22f,1.92f,.05f},0,false,true}); else if(k==1)tgwHuman(g,{true,{-.36f,1.2f,.12f},{-.18f,1.05f,.3f},{.36f,1.2f,.12f},{.16f,1.1f,.32f},0,true,false}); else tgwHuman(g,{k==3,{-.38f,1.22f,.1f},{-.42f,1.f,.25f},{.4f,1.6f,.05f},{.45f,1.92f,.12f},k==3?2:0,true,false});
-    if(k==0)m.lathe(g.at(0,2.12f,.05f),(const v2[9]){{0,-.5f},{.25f,-.43f},{.43f,-.25f},{.5f,0},{.43f,.25f},{.25f,.43f},{.12f,.48f},{.05f,.5f},{0,.5f}},9,18,M_COPPER,tgwPatina); } }
+  if(!lod){ lmSolid(F,0,0,w*1.28f,w*1.28f,0,h); const char*t=red?"BISMARCK":s.kind==ST_GODDESS?"LUISE":s.kind==ST_SEATED?"RICHARD WAGNER":nullptr; if(t)textMesh(m,F.at(0,h*.62f,w*1.05f+.03f),F.f,red?.42f:.16f,rgb(150,120,60),t,M_COPPER,w*1.9f); }
+  if(s.kind<ST_COUNT)statuePut(s.kind,{s.p.x,h,s.p.y},s.yaw,s.scale,s.tint);
+  if(red)for(int k=0;k<4;k++){ static const uint8_t K[4]={ST_ATLAS,ST_SEATED,ST_ATHENA,ST_WARRIOR}; LmF S=lmSub(F,0,0,0,k*PI*.5f); lmBox(S,0,.42f,w*1.9f,w*.72f,1.35f,w*.62f,M_GRANITE,shade(tgwRedGranite,.94f)); statuePut(K[k],S.at(0,1.77f,w*1.95f),S.yaw,1.75f,tgwPatina); if(!lod)lmSolid(S,0,w*1.9f,w*.72f,w*.62f,0,1.8f); } }
 
 static void tgwExtras(Mesh&m,v2 lo,v2 hi,int lod){
   auto in=[&](v2 p){ return p.x>=lo.x&&p.x<hi.x&&p.y>=lo.y&&p.y<hi.y; };
@@ -304,38 +242,14 @@ static void tgwQuadruped(const TgwFig&g,float L,float H,float girth,float headY,
     TgwRing ear[3]={{g.at(s*headR*.6f,headY+headR*.7f,headZ-headR*.3f),headR*.28f*g.s,headR*.14f*g.s,0},{g.at(s*headR*.95f,headY+headR*1.3f,headZ-headR*.4f),headR*.24f*g.s,headR*.1f*g.s,0},{g.at(s*headR*1.1f,headY+headR*1.8f,headZ-headR*.4f),headR*.04f*g.s,headR*.04f*g.s,0}}; tgwLoft(*g.m,ear,3,g.f.r,5,g.mat,g.col); }
   TgwRing t[4]={{g.at(0,H+girth*.3f,-z*.95f),girth*.14f*g.s,girth*.14f*g.s,0},{g.at(0,H+tail*.3f,-z-tail*.45f),girth*.16f*g.s,girth*.16f*g.s,0},{g.at(0,H-tail*.2f,-z-tail*.85f),girth*.16f*g.s,girth*.16f*g.s,0},{g.at(0,H-tail*.5f,-z-tail),.004f*g.s,.004f*g.s,0}}; tgwLoft(*g.m,t,4,g.f.r,7,g.mat,g.col); }
 
-static void tgwLion(const TgwFig&g){
-  TgwRing b[7]={{g.at(0,.16f,-.52f),.05f*g.s,.05f*g.s,0},{g.at(0,.26f,-.42f),.25f*g.s,.22f*g.s,0},{g.at(0,.42f,-.24f),.25f*g.s,.27f*g.s,0},{g.at(0,.64f,-.04f),.2f*g.s,.24f*g.s,0},{g.at(0,.86f,.1f),.22f*g.s,.23f*g.s,0},{g.at(0,1.04f,.14f),.18f*g.s,.18f*g.s,0},{g.at(0,1.2f,.14f),.1f*g.s,.1f*g.s,0}}; tgwLoft(*g.m,b,7,g.f.r,g.seg,g.mat,g.col);
-  TgwRing mane[9]={{g.at(0,.52f,.34f),.03f*g.s,.03f*g.s,.2f},{g.at(0,.64f,.3f),.17f*g.s,.12f*g.s,.16f},{g.at(0,.82f,.25f),.29f*g.s,.22f*g.s,.14f},{g.at(0,1.f,.22f),.35f*g.s,.29f*g.s,.13f},{g.at(0,1.18f,.2f),.36f*g.s,.31f*g.s,.13f},{g.at(0,1.34f,.19f),.31f*g.s,.28f*g.s,.13f},{g.at(0,1.46f,.19f),.21f*g.s,.2f*g.s,.14f},{g.at(0,1.53f,.18f),.09f*g.s,.09f*g.s,.12f},{g.at(0,1.55f,.18f),.004f*g.s,.004f*g.s,0}}; tgwLoft(*g.m,mane,9,g.f.r,32,g.mat,g.col,9);
-  TgwRing h[6]={{g.at(0,1.22f,.22f),.2f*g.s,.21f*g.s,0},{g.at(0,1.22f,.4f),.195f*g.s,.19f*g.s,0},{g.at(0,1.18f,.5f),.155f*g.s,.145f*g.s,0},{g.at(0,1.14f,.57f),.125f*g.s,.11f*g.s,0},{g.at(0,1.13f,.65f),.1f*g.s,.08f*g.s,0},{g.at(0,1.13f,.67f),.004f*g.s,.004f*g.s,0}}; tgwLoft(*g.m,h,6,g.f.r,g.seg,g.mat,g.col);
-  TgwRing jaw[4]={{g.at(0,1.04f,.36f),.12f*g.s,.06f*g.s,0},{g.at(0,1.f,.5f),.1f*g.s,.045f*g.s,0},{g.at(0,1.f,.6f),.07f*g.s,.035f*g.s,0},{g.at(0,1.f,.62f),.004f*g.s,.004f*g.s,0}}; tgwLoft(*g.m,jaw,4,g.f.r,g.seg,g.mat,g.col); tgwRod(g,{-.1f,1.3f,.52f},{.1f,1.3f,.52f},.034f); tgwRod(g,{0,1.31f,.48f},{0,1.18f,.65f},.036f);
-  for(int s=-1;s<=1;s+=2){ TgwRing l[6]={{g.at(s*.15f,.85f,.2f),.1f*g.s,.12f*g.s,0},{g.at(s*.16f,.5f,.27f),.075f*g.s,.085f*g.s,0},{g.at(s*.16f,.14f,.3f),.06f*g.s,.07f*g.s,0},{g.at(s*.16f,.06f,.36f),.085f*g.s,.1f*g.s,0},{g.at(s*.16f,.01f,.38f),.08f*g.s,.12f*g.s,0},{g.at(s*.16f,0,.38f),.01f*g.s,.01f*g.s,0}}; tgwLoft(*g.m,l,6,g.f.r,g.seg,g.mat,g.col);
-    TgwRing q[5]={{g.at(s*.2f,.42f,-.3f),.06f*g.s,.1f*g.s,0},{g.at(s*.27f,.34f,-.12f),.12f*g.s,.2f*g.s,0},{g.at(s*.28f,.16f,.04f),.1f*g.s,.12f*g.s,0},{g.at(s*.28f,.06f,.16f),.08f*g.s,.06f*g.s,0},{g.at(s*.28f,.04f,.28f),.02f*g.s,.02f*g.s,0}}; tgwLoft(*g.m,q,5,g.f.r,g.seg,g.mat,g.col);
-    TgwRing e[3]={{g.at(s*.17f,1.38f,.4f),.06f*g.s,.035f*g.s,0},{g.at(s*.21f,1.45f,.41f),.055f*g.s,.025f*g.s,0},{g.at(s*.22f,1.5f,.41f),.005f*g.s,.005f*g.s,0}}; tgwLoft(*g.m,e,3,g.f.r,6,g.mat,g.col); }
-  tgwRod(g,{0,.12f,-.5f},{.3f,.06f,-.35f},.035f); tgwRod(g,{.3f,.06f,-.35f},{.36f,.08f,.02f},.035f); }
-
 static Mesh tgwSculpt(int kind){
-  Mesh m; bool metal=kind==TK_MARSHAL||kind==TK_CHANCELLOR||(kind>=TK_HUNTER&&kind<=TK_LION); LmF F{&m,{0,0,0},0,yawRight(0),yawFwd(0),0,0,0,0}; TgwFig g{&m,F,tgwHi,(uint8_t)(kind==TK_LION?M_CARPAINT:metal?M_COPPER:M_STONE),0xffffffff,16};
+  Mesh m; LmF F{&m,{0,0,0},0,yawRight(0),yawFwd(0),0,0,0,0}; TgwFig g{&m,F,tgwHi,M_COPPER,0xffffffff,16};
   switch(kind){
-    case TK_MARSHAL: tgwHuman(g,{false,{-.4f,1.2f,-.02f},{-.28f,1.02f,.2f},{.37f,1.19f,.02f},{.26f,.98f,.22f},1,true,false}); tgwRod(g,{-.3f,1.05f,.24f},{-.34f,.1f,-.12f},.016f); break;
-    case TK_CHANCELLOR: tgwHuman(g,{false,{-.39f,1.21f,.0f},{-.27f,1.02f,.2f},{.4f,1.2f,.06f},{.36f,.99f,.27f},0,true,true}); tgwRod(g,{-.27f,1.04f,.23f},{-.3f,.04f,.1f},.018f); { const float s[4][5]={{0,.2f,.1f,.1f,0},{.02f,.2f,.1f,.1f,0},{.9f,.24f,.075f,.075f,0},{.96f,.24f,.01f,.01f,0}}; tgwColumnLoft(g,s,4,.36f,12,0); } break;
-    case TK_QUEEN: tgwHuman(g,{true,{-.35f,1.2f,.06f},{-.13f,1.13f,.23f},{.34f,1.19f,.08f},{.12f,1.05f,.25f},2,true,false}); break;
-    case TK_KING: tgwHuman(g,{false,{-.37f,1.2f,.02f},{-.1f,1.02f,.22f},{.37f,1.2f,.04f},{.14f,1.f,.24f},0,true,false}); break;
-    case TK_NYMPH: tgwHuman(g,{true,{-.38f,1.24f,.1f},{-.28f,1.1f,.3f},{.38f,1.55f,.08f},{.3f,1.82f,.14f},2,false,false}); for(int i=0;i<9;i++)tgwRod(g,{-.28f+cosf(i*.7f)*.05f,1.12f,.33f+sinf(i*.7f)*.05f},{-.28f+cosf(i*.7f)*.13f,1.3f,.35f+sinf(i*.7f)*.12f},.02f); break;
-    case TK_POET: tgwHuman(g,{false,{-.36f,1.19f,.05f},{-.16f,1.18f,.27f},{.37f,1.19f,.02f},{.3f,.93f,.14f},0,true,true}); { TgwRing b[3]={{g.at(-.2f,1.2f,.3f),.11f*g.s,.02f*g.s,0},{g.at(-.18f,1.27f,.36f),.11f*g.s,.02f*g.s,0},{g.at(-.16f,1.35f,.42f),.1f*g.s,.01f*g.s,0}}; tgwLoft(m,b,3,F.r,8,g.mat,g.col); } break;
-    case TK_SEATED: case TK_RIVER: { m.box(g.at(0,.24f,-.12f),{.34f*tgwHi,.24f*tgwHi,.3f*tgwHi},0,M_STONE,0xffffffff); if(kind==TK_SEATED)m.box(g.at(0,.75f,-.42f),{.36f*tgwHi,.55f*tgwHi,.05f*tgwHi},0,M_STONE,0xffffffff);
-      TgwFig u=g; u.f=lmSub(F,0,-.46f*tgwHi,-.1f*tgwHi,0); const float torso[9][5]={{.9f,.0f,.2f,.17f,.05f},{.98f,0,.2f,.165f,.04f},{1.1f,0,.165f,.13f,.02f},{1.24f,.01f,.18f,.135f,.01f},{1.36f,.015f,.2f,.135f,0},{1.45f,0,.185f,.11f,0},{1.52f,-.01f,.085f,.075f,0},{1.55f,0,.062f,.064f,0},{1.6f,0,.055f,.058f,0}}; tgwColumnLoft(u,torso,9,0,24,9);
-      for(int s=-1;s<=1;s+=2){ TgwRing l[7]={{g.at(s*.1f,.52f,-.12f),.09f*g.s,.1f*g.s,0},{g.at(s*.12f,.54f,.1f),.105f*g.s,.1f*g.s,.06f},{g.at(s*.13f,.52f,.32f),.09f*g.s,.09f*g.s,.06f},{g.at(s*.13f,.34f,.38f),.075f*g.s,.08f*g.s,.05f},{g.at(s*.13f,.12f,.36f),.055f*g.s,.06f*g.s,0},{g.at(s*.13f,.04f,.42f),.05f*g.s,.1f*g.s,0},{g.at(s*.13f,0,.44f),.02f*g.s,.04f*g.s,0}}; tgwLoft(m,l,7,F.r,14,g.mat,g.col,7); }
-      TgwRing lap[7]={{g.at(0,.6f,-.2f),.2f*g.s,.1f*g.s,.04f},{g.at(0,.6f,-.02f),.25f*g.s,.12f*g.s,.07f},{g.at(0,.59f,.2f),.27f*g.s,.12f*g.s,.09f},{g.at(0,.53f,.38f),.275f*g.s,.11f*g.s,.1f},{g.at(0,.36f,.46f),.27f*g.s,.09f*g.s,.12f},{g.at(0,.16f,.47f),.28f*g.s,.08f*g.s,.14f},{g.at(0,.09f,.46f),.26f*g.s,.05f*g.s,.14f}}; tgwLoft(m,lap,7,F.r,30,g.mat,g.col,11);
-      const float mantle[6][5]={{.88f,-.05f,.3f,.17f,.1f},{1.05f,-.05f,.28f,.16f,.1f},{1.22f,-.04f,.27f,.15f,.08f},{1.38f,-.03f,.255f,.135f,.05f},{1.48f,-.02f,.19f,.1f,.02f},{1.54f,-.01f,.09f,.075f,0}}; tgwColumnLoft(u,mantle,6,0,30,12);
-      tgwLimb(u,{-.185f,1.45f,0},{-.34f,1.18f,.08f},{-.24f,1.04f,.3f},.07f,.056f,.032f); tgwLimb(u,{.185f,1.45f,0},{.36f,1.2f,.06f},{.3f,1.06f,.32f},.07f,.056f,.032f); tgwHead(u,1.6f,.02f,kind==TK_RIVER?2:0,true); if(kind==TK_RIVER)tgwRod(g,{.3f,0,.34f},{.34f,1.35f,.2f},.02f); break; }
-    case TK_HUNTER: tgwHuman(g,{false,{-.42f,1.38f,.2f},{-.38f,1.42f,.46f},{.4f,1.5f,-.1f},{.3f,1.62f,.12f},1,true,false}); tgwRod(g,{.3f,1.68f,-.7f},{-.42f,1.36f,1.05f},.016f); break;
     case TK_BISON: tgwQuadruped(g,1.9f,1.05f,.36f,.78f,1.25f,.21f,.32f,.5f); for(int s=-1;s<=1;s+=2)tgwRod(g,{s*.16f,.95f,1.2f},{s*.34f,1.16f,1.24f},.03f); break;
     case TK_BOAR: tgwQuadruped(g,1.35f,.66f,.25f,.52f,.88f,.15f,.12f,.25f); break;
     case TK_HOUND: tgwQuadruped(g,.85f,.62f,.13f,.82f,.6f,.085f,0,.4f); break;
     case TK_FOX: tgwQuadruped(g,.75f,.38f,.12f,.42f,.52f,.08f,0,.55f); break;
     case TK_HARE: tgwQuadruped(g,.44f,.24f,.1f,.34f,.26f,.055f,.03f,.08f); for(int s=-1;s<=1;s+=2)tgwRod(g,{s*.03f,.38f,.23f},{s*.05f,.52f,.15f},.014f); break;
-    case TK_LION: tgwLion(g); break;
   }
   return m; }
 
@@ -369,7 +283,7 @@ static void tgwLampSculpt(int type,Mesh&iron,Mesh&glass){
 
 static void tgwMeshes(){
   if(tgwStatueMesh[0])return;
-  for(int k=0;k<TK_COUNT;k++)tgwStatueMesh[k]=rdUpload(tgwSculpt(k));
+  for(int k=ST_COUNT;k<TK_END;k++)tgwStatueMesh[k-ST_COUNT]=rdUpload(tgwSculpt(k));
   for(int k=0;k<TF_KINDS;k++)tgwFloatMesh[k]=rdUpload(tgwFloatSculpt(k));
   for(int k=0;k<TGW_LAMPS;k++){ Mesh a,b; tgwLampSculpt(k,a,b); tgwLampPost[k]=rdUpload(a); tgwLampGlass[k]=rdUpload(b); }
   { Mesh m; LmF F{&m,{0,0,0},0,yawRight(0),yawFwd(0),0,0,0,0}; TgwFig g{&m,F,tgwHi*2,M_CLOTH,rgb(150,124,96),10}; tgwQuadruped(g,.32f,.17f,.085f,.24f,.19f,.045f,.02f,.05f); for(int s=-1;s<=1;s+=2)tgwRod(g,{s*.025f,.27f,.17f},{s*.035f,.37f,.12f},.012f); tgwRabbitMesh=rdUpload(m); } }
@@ -411,8 +325,7 @@ void tgwDraw(){
   if(gMapId!=MAP_TIERGARTEN||tgwW.map!=gMapId)return;
   tgwMeshes(); v3 e=gCam.eye; bool main=gPass==PS_MAIN;
   if(gPass!=PS_SHADOW_DYN){
-    for(const TgwStatue&s:tgwStatues){ v3 p{s.p.x,s.base,s.p.y}; float d=len(p-e); if(d>(main?420.f:130.f)||(main&&!rdVisible(p+v3{0,s.scale,0},s.scale*1.6f)))continue; float k=s.scale/tgwHi; rdDrawAt(tgwStatueMesh[s.kind],trs(p,s.yaw,0,0,{k,k,k}),s.tint); }
-    v2 d=norm(tgwLoeweB-tgwLoeweA),n{-d.y,d.x}; for(int i=0;i<4;i++){ v2 c=(i&1?tgwLoeweB+d*1.1f:tgwLoeweA-d*1.1f)+n*((i&2)?1.75f:-1.75f); v3 p{c.x,1.5f,c.y}; if(len(p-e)>260||(main&&!rdVisible(p,2)))continue; v2 look=i&1?-d:d; float k=1.15f/tgwHi; rdDrawAt(tgwStatueMesh[TK_LION],trs(p,atan2f(look.x,-look.y),0,0,{k,k,k}),rgb(62,64,58)); }
+    for(const TgwStatue&s:tgwStatues){ if(s.kind<ST_COUNT)continue; v3 p{s.p.x,s.base,s.p.y}; float d=len(p-e); if(d>(main?420.f:130.f)||(main&&!rdVisible(p+v3{0,s.scale,0},s.scale*1.6f)))continue; float k=s.scale/tgwHi; rdDrawAt(tgwStatueMesh[s.kind-ST_COUNT],trs(p,s.yaw,0,0,{k,k,k}),s.tint); }
     static m4 M[TGW_LAMPS][192]; int c[TGW_LAMPS]={}; for(const TgwLamp&l:tgwW.lamps){ v3 p{l.p.x,.1f,l.p.y}; if(c[l.type]>=192||len(p-e)>(main?460.f:90.f)||(main&&!rdVisible(p+v3{0,3,0},4)))continue; M[l.type][c[l.type]++]=trs(p,l.yaw,0,0,{1,1,1}); }
     float on=gWorld.lamps; static uint32_t T[192]; uint32_t lit=rgb((int)lerp(150,255,on),(int)lerp(150,214,on),(int)lerp(140,140,on)); for(uint32_t&t:T)t=lit;
     for(int k=0;k<TGW_LAMPS;k++)if(c[k]){ rdInst(tgwLampPost[k],M[k],nullptr,c[k]); if(main)rdInst(tgwLampGlass[k],M[k],T,c[k]); } }
