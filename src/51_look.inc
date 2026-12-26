@@ -5,8 +5,9 @@ enum PersonPose {
   PERSON_ACCORDION, PERSON_GIVE, PERSON_DRINK, PERSON_UMBRELLA, PERSON_PHONE, PERSON_WAVE,
   PERSON_KITE_FLYING, PERSON_KITE_LANDBOARD, PERSON_PARAGLIDE_SEAT, PERSON_WINDSKATE, PERSON_LAND_YACHT,
   PERSON_ROLLER_SKATE, PERSON_FRISBEE_THROW,
-  PERSON_SIT_LEDGE, PERSON_SIT_BACK, PERSON_LIE, PERSON_LEAN_RAIL, PERSON_PET, PERSON_SKIM, PERSON_PLAY, PERSON_CHEER, PERSON_POSE_COUNT
+  PERSON_SIT_LEDGE, PERSON_SIT_BACK, PERSON_LIE, PERSON_LEAN_RAIL, PERSON_PET, PERSON_SKIM, PERSON_PLAY, PERSON_CHEER, PERSON_LIE_BENCH, PERSON_POSE_COUNT
 };
+static_assert(pyPoseMax == PERSON_POSE_COUNT, "the crowd must know every pose");
 
 const LookSlot& lookSlot(int slot) {
   static const LookSlot slots[LS_COUNT] = {
@@ -217,6 +218,16 @@ static void pySportPose(PyJ& J, int pose, float ph, float amount) {
       pyArmIK(J, 1, head + v3{.045f, -.075f, .10f}, {1, .12f, .35f});
       pyLegIK(J, 0, pyHip(J, 0), {-.13f, .085f, -.82f}, {-.15f, 1, 0}, -.35f, 1.25f);
       pyLegIK(J, 1, pyHip(J, 1), {.12f, .08f, -.43f}, {.10f + .10f * slow, 1, -.2f}, .10f, 0);
+      return;
+    }
+    case PERSON_LIE_BENCH: {  // narrow: hands folded on the belly, both knees up, so that nothing reaches into the backrest
+      J.grip = false;
+      m4 P = translate({0, .125f, 0}) * rotX(PI / 2 - .04f);
+      pyUpper(J, P, 0, -.05f + .008f * sway, 0, .30f + .10f * slow, -.26f, rest, wide, bent);
+      pyArmIK(J, 0, {-.03f, .268f + .006f * sway, .15f}, {-.42f, 1, .30f});
+      pyArmIK(J, 1, {.05f, .288f + .006f * sway, .18f}, {.34f, 1, .30f});
+      pyLegIK(J, 0, pyHip(J, 0), {-.09f, .08f, -.50f}, {-.06f, 1, -.1f}, -.08f, 0);
+      pyLegIK(J, 1, pyHip(J, 1), {.10f, .08f, -.60f}, {.08f + .06f * slow, 1, -.1f}, .08f, 0);
       return;
     }
     case PERSON_LEAN_RAIL: {

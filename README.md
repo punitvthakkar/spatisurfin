@@ -34,7 +34,7 @@ Cartoon shapes, real surfaces, dramatic light.
 
 ## Things to do
 
-- Sit almost anywhere: benches, steps, quays, fountain rims, lawns. Use again on a lawn to lie down. Lean on railings.
+- Sit almost anywhere: benches, steps, quays, fountain rims, lawns. Use again on a lawn or a bench to lie down. Lean on railings.
 - 35 activities all over the city, from skimming stones, feeding ducks and petting dogs to street pianos, table tennis and rescuing kites (`src/67_play.inc`).
 - Ducks and swans on every river, canal and lake (`src/68_waterbirds.inc`). They come over when you stand at the bank and scatter when you rush by.
 - 12 hidden brass ships on each map. Each one hints at the next.

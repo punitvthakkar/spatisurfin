@@ -1852,6 +1852,7 @@ static void pyDrapeTail(Mesh& m, const m4& T, const v3* node, float turn) {
   }
 }
 
+static float pyDrapeFloor = -1e9f;  // the scarf comes to rest here: on the grass or the bench somebody lies on
 static void pyDrapeDraw(const m4& frame, const Look& look, const PyJ& J, const m4& shrink, uint32_t tint) {
   PyDrape& D = pyDrape;
   bool same = gTime == D.time && !memcmp(&D.root, &frame, sizeof frame);
@@ -1880,15 +1881,19 @@ static void pyDrapeDraw(const m4& frame, const Look& look, const PyJ& J, const m
       v3 p = pyInto(body, w, true);
       float x = p.x / .215f, z = (p.z - .004f) / (p.z < 0 ? .200f : .182f), q = sqrtf(x * x + z * z);
       if (q < 1 && p.y < .535f) p.x /= std::max(q, .2f), p.z = .004f + (p.z - .004f) / std::max(q, .2f);
-      return mulP(body, p);
+      w = mulP(body, p);
+      w.y = std::max(w.y, pyDrapeFloor);
+      return w;
     };
+    v3 fall{0, -1, 0};  // lying down, coat and scarf lie along the body instead of hanging at right angles to it
+    if (pyDrapeFloor > -1e8f) fall = norm(norm(v3{body.m[4], body.m[5], body.m[6]}) * -1.f + v3{0, -.12f, 0});
     int substeps = reset ? 90 : std::clamp((int)lrintf(dt * 120), 0, 6);
     for (int n = 0; n < substeps; n++)
       for (int k = 0; k < 2; k++) {
         v3 root = mulP(body, anchor[k]);
         for (int i = 1; i < 8; i++) {
           v3 now = D.now[k][i], gust{.35f * sinf(gTime * 1.9f + i * .5f + k), 0, .35f * cosf(gTime * 1.4f + i * .6f + k)};
-          D.now[k][i] = now + (now - D.was[k][i]) * .955f + (v3{0, -8.5f, 0} + gust) * (1 / 14400.f);
+          D.now[k][i] = now + (now - D.was[k][i]) * .955f + (fall * 8.5f + gust) * (1 / 14400.f);
           D.was[k][i] = now;
         }
         D.now[k][0] = root;
@@ -1907,7 +1912,7 @@ static void pyDrapeDraw(const m4& frame, const Look& look, const PyJ& J, const m
     D.time = gTime, D.last = at, D.yaw = yaw, D.root = frame;
     PyDress d{look, 0};
     Mesh m;
-    pyDrapeSkirt(m, d, J, norm(pyInto(frame, {0, -1, 0}, false)), pyInto(frame, D.flow, false));
+    pyDrapeSkirt(m, d, J, norm(pyInto(frame, fall, false)), pyInto(frame, D.flow, false));
     for (int k = 0; k < 2; k++) {
       v3 node[8];
       for (int i = 0; i < 8; i++) node[i] = pyInto(frame, D.now[k][i], true);
@@ -2265,7 +2270,7 @@ static void pyPramDraw(const m4& root) {
   rdDrawAt(pram, root * scaleM({1 / pyK, 1 / pyK, 1 / pyK}));
 }
 
-static const int pyWardrobe = pyCastN, pyNearMax = 10, pyFarMax = 224, pyPoseMax = 29;
+static const int pyWardrobe = pyCastN, pyNearMax = 10, pyFarMax = 224, pyPoseMax = 30;
 
 static struct PyCrowd {
   struct Near { uint32_t key = 0; PyBody body{}; float used = -1; } near[pyNearMax];
