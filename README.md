@@ -1,8 +1,14 @@
-# Spätisurfintin
+# Späti Surfin
 
-Späti Surfin with the look of an adventure film: cartoon shapes, real surfaces, film-noir light and a camera that feels held by hand. Same game, controls and menus, in one C++20 program with no engine and no libraries.
+Skate, cycle, kite and fly through a living Berlin, from Tempelhofer Feld to Brandenburger Tor and on foot to Alexanderplatz.
 
-You can now walk, skate, cycle or drive from the Siegessäule through Brandenburger Tor and along Unter den Linden to Museum Island, Alexanderplatz and Fischerinsel without a menu or loading screen.
+**Play in the browser: https://punitvthakkar.github.io/spatisurfin/** (phone, held sideways, or computer)
+**Mac app: see [Releases](https://github.com/punitvthakkar/spatisurfin/releases)** (Apple silicon, macOS 14 or newer)
+**Android app: [SpaetiSurfin.apk](SpaetiSurfin.apk)** (Android 12 or newer)
+
+**New in 3.0:** the look of an adventure film: cartoon shapes, real surfaces, warm light, damp streets at night. Museum Island, the Schloss, Schlossbrücke, Brandenburger Tor and the Reichstag rebuilt from photos. 40 kinds of statue and 32 street characters, all sculpted by code. 35 things to do, benches to sit and lie on, ducks and swans, and far fewer parked cars. Your progress carries over.
+
+One C++20 program with no engine and no libraries. No accounts, no tracking, no network use after loading.
 
 ## Look
 
@@ -55,11 +61,11 @@ Cartoon shapes, real surfaces, dramatic light.
 | Target | Command | Result |
 |---|---|---|
 | All three | `EMSDK=/path/to/emsdk ./ship.sh` | see below |
-| Mac | `mac/build_mac.sh` | `mac/Spatisurfintin.app` |
-| Android | `android/build.sh` | `Spatisurfintin.apk` |
+| Mac | `mac/build_mac.sh` | `mac/Späti Surfin.app` |
+| Android | `android/build.sh` | `SpaetiSurfin.apk` |
 | Web | `./build_web.sh` (needs `em++`) | `index.html`, `game.js`, `game.wasm`, `game.data` |
 
-Tests: `android/build.sh mac`, then `tools/test.sh` and `tools/test.sh sittest stairtest playtest` (gameplay), `tools/shot.sh 16:45,12-26,cloudy@skate` (pictures) `build/spati wbtest` (water birds), `build/spati benches` (every bench faces something sensible), `build/spati overlap,0,0,1,0` (two surfaces in one place, which would flicker), `tools/shot.sh blink,...` (live flicker), `tools/webtest.sh` (browser), `tools/androidtest.sh` (connected phone or emulator) and `tools/mem.sh mac/Spatisurfintin.app` (real memory, graphics included).
+Tests: `android/build.sh mac`, then `tools/test.sh` and `tools/test.sh sittest stairtest playtest` (gameplay), `tools/shot.sh 16:45,12-26,cloudy@skate` (pictures) `build/spati wbtest` (water birds), `build/spati benches` (every bench faces something sensible), `build/spati overlap,0,0,1,0` (two surfaces in one place, which would flicker), `tools/shot.sh blink,...` (live flicker), `tools/webtest.sh` (browser), `tools/androidtest.sh` (connected phone or emulator) and `tools/mem.sh "mac/Späti Surfin.app"` (real memory, graphics included).
 
 Edit the parts in `src/`; the build joins them into one file.
 
@@ -67,4 +73,4 @@ Edit the parts in `src/`; the build joins them into one file.
 
 Map data © OpenStreetMap contributors (ODbL). Aerial photos: Geoportal Berlin, Digitale farbige TrueOrthophotos 2024 (dl-de/zero-2-0). Textures and leaves: Poly Haven and ambientCG (CC0), listed in `CREDITS-textures.md`. Menu font: Barlow (SIL Open Font License).
 
-Characters and designs are original. This project is not connected to Hergé, Moulinsart or the film.
+Characters and designs are original. A fan project, not affiliated with BVG, Lime, Bolt, ESMT Berlin or any other brand or place shown, nor with Hergé, Moulinsart or any film.

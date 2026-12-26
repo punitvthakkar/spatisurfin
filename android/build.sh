@@ -18,5 +18,5 @@ $BT/aapt2 compile --dir android/res -o build/res.zip
 $BT/aapt2 link -o build/u.apk --manifest android/AndroidManifest.xml -A assets -I $SDK/platforms/android-36/android.jar build/res.zip
 (cd build && zip -q u.apk lib/arm64-v8a/libspati.so)
 $BT/zipalign -f -P 16 4 build/u.apk build/a.apk
-$BT/apksigner sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --v4-signing-enabled false --out Spatisurfintin.apk build/a.apk
-ls -la Spatisurfintin.apk
+$BT/apksigner sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --v4-signing-enabled false --out SpaetiSurfin.apk build/a.apk
+ls -la SpaetiSurfin.apk
