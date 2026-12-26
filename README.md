@@ -36,6 +36,7 @@ Cartoon shapes, real surfaces, dramatic light.
 
 - Sit almost anywhere: benches, steps, quays, fountain rims, lawns. Use again on a lawn to lie down. Lean on railings.
 - 35 activities all over the city, from skimming stones, feeding ducks and petting dogs to street pianos, table tennis and rescuing kites (`src/67_play.inc`).
+- Ducks and swans on every river, canal and lake (`src/68_waterbirds.inc`). They come over when you stand at the bank and scatter when you rush by.
 - 12 hidden brass ships on each map. Each one hints at the next.
 
 ## Controls
@@ -58,7 +59,7 @@ Cartoon shapes, real surfaces, dramatic light.
 | Android | `android/build.sh` | `Spatisurfintin.apk` |
 | Web | `./build_web.sh` (needs `em++`) | `index.html`, `game.js`, `game.wasm`, `game.data` |
 
-Tests: `android/build.sh mac`, then `tools/test.sh` and `tools/test.sh sittest stairtest playtest` (gameplay), `tools/shot.sh 16:45,12-26,cloudy@skate` (pictures) `tools/webtest.sh` (browser), `tools/androidtest.sh` (connected phone or emulator) and `tools/mem.sh mac/Spatisurfintin.app` (real memory, graphics included).
+Tests: `android/build.sh mac`, then `tools/test.sh` and `tools/test.sh sittest stairtest playtest` (gameplay), `tools/shot.sh 16:45,12-26,cloudy@skate` (pictures) `build/spati wbtest` (water birds), `build/spati benches` (every bench faces something sensible), `build/spati overlap,0,0,1,0` (two surfaces in one place, which would flicker), `tools/shot.sh blink,...` (live flicker), `tools/webtest.sh` (browser), `tools/androidtest.sh` (connected phone or emulator) and `tools/mem.sh mac/Spatisurfintin.app` (real memory, graphics included).
 
 Edit the parts in `src/`; the build joins them into one file.
 

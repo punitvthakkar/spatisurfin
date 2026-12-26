@@ -46,7 +46,7 @@ void main(){ vec4 w=MM*vec4(aP/64.,1.); int fl=int(aN.w); if((fl&1)!=0){float k=
 #ifdef SHADOW
   gl_Position=uVP*w;
 #else
-  gl_Position=uVP*vec4(w.xyz-uEye,1.); { int q=int(aM.x+.5); gl_Position.z-=gl_Position.w*(q==32||q==33||q==19||q==29||q==30?1.4e-6:q==42||q==43?2.4e-6:0.); }
+  gl_Position=uVP*vec4(w.xyz-uEye,1.); { int q=int(aM.x+.5); gl_Position.z-=gl_Position.w*(q==42||q==43?2.4e-6:q==32||q==33||q==19||q==29||q==30?1.6e-6:q==15||q==18||q==26?1.2e-6:q==22||q==24||q==25?.8e-6:q<6||q==20||q==27||q==41?0.:.4e-6); }
 #endif
 #ifndef SHADOW
   vR=w.xyz-uEye; vN=mat3(MM)*aN.xyz; vMat=int(aM.x+.5); vAO=aM.y/255.; vUV=aUV/(vMat==19||vMat==31||vMat==40||vMat==47?65535.:256.); vC=aC*TT;
@@ -134,12 +134,12 @@ float pcfR(sampler2DShadow s,vec3 p,float e){ float a=gG*6.2832; vec2 u=vec2(cos
   { float r=0.; for(int i=0;i<16;i++){ float t=a+float(i)*2.39996; r+=texture(s,vec3(p.xy+vec2(cos(t),sin(t))*e*sqrt((float(i)+.5)/16.),p.z)); } return r/16.; }
 #endif
   return .25*(texture(s,vec3(p.xy+u*.45,p.z))+texture(s,vec3(p.xy-u*.85,p.z))+texture(s,vec3(p.xy+v*.65,p.z))+texture(s,vec3(p.xy-v,p.z))); }
-mediump float shadow(vec3 w,vec3 n,float d){ mediump float r=1.; vec3 p=(uSS*vec4(w+n*.22,1.)).xyz; vec2 q=abs(p.xy-.5)*2.; float f=smoothstep(1.,.88,max(q.x,q.y)); if(f>0.){ float e=mix(.0009,.0026,smoothstep(4.,80.,d));
+mediump float shadow(vec3 w,vec3 n,float d){ mediump float r=1.; vec3 p=(uSS*vec4(w+n*mix(.09,.22,smoothstep(12.,60.,d)),1.)).xyz; vec2 q=abs(p.xy-.5)*2.; float f=smoothstep(1.,.88,max(q.x,q.y)); if(f>0.){ float e=mix(.0009,.0026,smoothstep(4.,80.,d));
 #ifdef HQ
     if(d<160.){ float a=gG*6.2832,s=0.,k=0.; for(int i=0;i<6;i++){ float t=a+float(i)*2.39996,z=texture(uShR,p.xy+vec2(cos(t),sin(t))*.0058*sqrt((float(i)+.5)/6.)).r; if(z<p.z-.0006){s+=p.z-z;k++;} } e=k>0.?clamp(s/k*.095,.0004,.0046):.0006; }
 #endif
     r=mix(1.,d<RMF*1.5+60.?pcfR(uShS,p,e):texture(uShS,p),f); }
-  if(d<45.){ p=(uSD*vec4(w+n*.07,1.)).xyz; q=abs(p.xy-.5)*2.; if(max(q.x,q.y)<.98)r=min(r,pcfR(uShD,p,.0011)); } return r; }
+  if(d<45.){ p=(uSD*vec4(w+n*.05,1.)).xyz; q=abs(p.xy-.5)*2.; if(max(q.x,q.y)<.98)r=min(r,pcfR(uShD,p,.0011)); } return r; }
 mediump vec3 ambient(mediump vec3 n){ mediump vec3 q=n*n; return q.x*(n.x>0.?uAmb[0]:uAmb[1])+q.y*(n.y>0.?uAmb[2]:uAmb[3])+q.z*(n.z>0.?uAmb[4]:uAmb[5]); }
 vec3 refl(vec3 r,float rough){ vec3 s=skyL(normalize(vec3(r.x,max(r.y,.03),r.z)),rough*6.5+.5); float a=atan(r.x,r.z)*9.; float roof=.22+.26*vn(vec2(a,3.)); vec3 b=(uAmb[3]*.45+uKey*.045)*(.6+.6*vn(vec2(a*3.,r.y*30.))); s=mix(vec3(lum(s)),s,.62); return mix(b,s,smoothstep(roof-.03-rough*.4,roof+.03+rough*.4,r.y)); }
 vec3 shelf(vec2 f,vec2 id){ if(f.y>2.5)return vec3(.45,.42,.38); float g=fract(f.y*2.6); vec3 c; if(uLay>31.5)c=lin(texture(uTex,vec3(fract(f*vec2(.42,.42)+id*.25)*vec2(.98)+.01,31.)).rgb)*1.3; else { vec2 k=floor(vec2(f.x*9.,f.y*2.6)); float b=h21(k+id); c=lin(.25+.5*vec3(b,fract(b*7.3),fract(b*3.7))); c=mix(vec3(lum(c)),c,.6); } return c*(.35+.65*smoothstep(1.,.5,g)); }
@@ -370,7 +370,7 @@ void rdLight(v3 p,v3 c,float r){ if(gPass==PS_MAIN&&!rdRefl&&rdTr[0].size()<400)
 void rdFx(const FxV*v,int n,bool add){ if(gPass==PS_MAIN&&!rdRefl&&rdFxB[add].size()+n<150000)rdFxB[add].insert(rdFxB[add].end(),v,v+n); }
 static void rdTexT(GLuint&t,GLuint&f,int unit,GLenum in,int w,int h,GLenum ty){ glGenTextures(1,&t);glActiveTexture(GL_TEXTURE0+unit);glBindTexture(GL_TEXTURE_2D,t);glTexImage2D(GL_TEXTURE_2D,0,in,w,h,0,GL_RGBA,ty,nullptr);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
   glGenFramebuffers(1,&f);glBindFramebuffer(GL_FRAMEBUFFER,f);glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,t,0);glClearColor(0,0,0,0);glClear(GL_COLOR_BUFFER_BIT);gStats.texBytes+=(size_t)w*h*(ty==GL_HALF_FLOAT?8:4); }
-static void rdInit3(){ rdTexT(rdLt[0],rdLf[0],11,GL_RGBA16F,512,512,GL_HALF_FLOAT);rdTexT(rdLt[1],rdLf[1],12,GL_RGBA16F,256,256,GL_HALF_FLOAT); rdRh=RD_MAXH>1080?std::min(gH,2000)/2:std::min(gH,1080)/3;rdRw=rdRh*gW/gH; rdTexT(rdRt,rdRf,13,GL_RGBA16F,rdRw,rdRh,GL_HALF_FLOAT); glGenRenderbuffers(1,&rdRd);glBindRenderbuffer(GL_RENDERBUFFER,rdRd);glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT16,rdRw,rdRh);glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,rdRd); rdTexT(rdBt,rdBf,14,GL_RGBA8,192,96,GL_UNSIGNED_BYTE);
+static void rdInit3(){ rdTexT(rdLt[0],rdLf[0],11,GL_RGBA16F,512,512,GL_HALF_FLOAT);rdTexT(rdLt[1],rdLf[1],12,GL_RGBA16F,256,256,GL_HALF_FLOAT); rdRh=RD_MAXH>1080?std::min(gH,2000)/2:std::min(gH,1080)/3;rdRw=rdRh*gW/gH; rdTexT(rdRt,rdRf,13,GL_RGBA16F,rdRw,rdRh,GL_HALF_FLOAT); glGenRenderbuffers(1,&rdRd);glBindRenderbuffer(GL_RENDERBUFFER,rdRd);glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT24,rdRw,rdRh);glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,rdRd); rdTexT(rdBt,rdBf,14,GL_RGBA8,192,96,GL_UNSIGNED_BYTE);
   rdPLm=rdProgram("",rdLmVS,"",rdLmFS);rdPFx=rdProgram("",rdFxVS,"",rdFxFS);rdPTx=rdProgram("",rdTxVS,"",rdTxFS);rdPCas=rdProgram("",rdTxVS,"",rdCasFS);glUseProgram(rdPCas);glUniform1i(glGetUniformLocation(rdPCas,"uT"),14);rdPOut=rdProgram("",rdTxVS,"",rdOutFS);glUseProgram(rdPOut);glUniform1i(glGetUniformLocation(rdPOut,"uT"),14); glUseProgram(rdPTx);glUniform1i(glGetUniformLocation(rdPTx,"uT"),14);
   glGenVertexArrays(1,&rdLvao);glGenBuffers(1,&rdLvb);glBindVertexArray(rdLvao);glBindBuffer(GL_ARRAY_BUFFER,rdLvb);for(int i=0;i<2;i++)glEnableVertexAttribArray(i);glVertexAttribPointer(0,4,GL_FLOAT,0,28,(void*)0);glVertexAttribPointer(1,3,GL_FLOAT,0,28,(void*)16);
   glGenVertexArrays(1,&rdFvao);glGenBuffers(1,&rdFvb);glBindVertexArray(rdFvao);glBindBuffer(GL_ARRAY_BUFFER,rdFvb);for(int i=0;i<3;i++)glEnableVertexAttribArray(i);glVertexAttribPointer(0,3,GL_FLOAT,0,24,(void*)0);glVertexAttribPointer(1,2,GL_FLOAT,0,24,(void*)12);glVertexAttribPointer(2,4,GL_UNSIGNED_BYTE,1,24,(void*)20);glBindVertexArray(0);
@@ -443,7 +443,7 @@ static void rdRanges(RdMesh*g,const m4&m,uint32_t c,bool cull){ bool mp=gPass==P
 void rdDraw(GpuMesh h,v3 o){ RdMesh*g=rdGet(h); if(!g||(rdRefl&&len(v2{g->c.x+o.x-gCam.eye.x,g->c.z+o.z-gCam.eye.z})>g->r+rdRfD)||gPass==PS_SHADOW_DYN||!rdBox(rdPl,g->lo+o,g->hi+o))return; m4 m=translate(o); glBindVertexArray(g->vao); rdRanges(g,m,~0u,true); }
 static float rdScale(const m4&m){ return sqrtf(std::max(m.m[0]*m.m[0]+m.m[1]*m.m[1]+m.m[2]*m.m[2],std::max(m.m[4]*m.m[4]+m.m[5]*m.m[5]+m.m[6]*m.m[6],m.m[8]*m.m[8]+m.m[9]*m.m[9]+m.m[10]*m.m[10]))); }
 void rdDrawAt(GpuMesh h,const m4&m,uint32_t c){ RdMesh*g=rdGet(h); if(!g||gPass==PS_SHADOW_STATIC||!rdSph(rdPl,mulP(m,g->c),g->r*rdScale(m)))return;
-  if(gPass==PS_SHADOW_DYN&&rdBn<48&&!gMap.b.empty()&&m.m[5]>.7f){ v3 e=(g->hi-g->lo)*.5f; float lx=len(v3{m.m[0],m.m[1],m.m[2]}),lz=len(v3{m.m[8],m.m[9],m.m[10]}); float hx=e.x*lx,hz=e.z*lz; v3 q=mulP(m,{g->c.x,g->lo.y,g->c.z}); if(std::max(hx,hz)>.18f&&std::min(hx,hz)>.09f&&rdVisible(q,3)){ float y=mapGround(q.x,q.z,q.y+.2f); if(q.y-y<.55f&&q.y-y>-.5f)rdBl[rdBn++]={{q.x,y+.025f,q.z},norm(v2{m.m[0],m.m[2]}),hx*1.22f+.10f,hz*1.1f+.10f}; } } glBindVertexArray(g->vao); rdRanges(g,m,c,false); }
+  if(gPass==PS_SHADOW_DYN&&rdBn<48&&!gMap.b.empty()&&m.m[5]>.7f){ v3 e=(g->hi-g->lo)*.5f; float lx=len(v3{m.m[0],m.m[1],m.m[2]}),lz=len(v3{m.m[8],m.m[9],m.m[10]}); float hx=e.x*lx,hz=e.z*lz; v3 q=mulP(m,{g->c.x,g->lo.y,g->c.z}); if(std::max(hx,hz)>.18f&&std::min(hx,hz)>.09f&&rdVisible(q,3)){ float y=mapGround(q.x,q.z,q.y+.2f); if(q.y-y<.55f&&q.y-y>-.5f)rdBl[rdBn++]={{q.x,y+.06f,q.z},norm(v2{m.m[0],m.m[2]}),hx*1.22f+.10f,hz*1.1f+.10f}; } } glBindVertexArray(g->vao); rdRanges(g,m,c,false); }
 void rdInst(GpuMesh h,const m4*m,const uint32_t*tint,int n){ RdMesh*g=rdGet(h); if(!g||n<=0||gPass==PS_SHADOW_DYN)return;
   while(n>0){ int k=std::min(n,4096),out=0; if(rdInstOff+k*68>RD_INST_CAP)rdInstOff=0; glBindBuffer(GL_ARRAY_BUFFER,rdInstVb); uint8_t*d=rdInstPtr?rdInstPtr+rdInstOff:(uint8_t*)glMapBufferRange(GL_ARRAY_BUFFER,rdInstOff,k*68,GL_MAP_WRITE_BIT|GL_MAP_INVALIDATE_RANGE_BIT|GL_MAP_UNSYNCHRONIZED_BIT); if(!d)return;
     for(int i=0;i<k;i++)if((!rdRefl||len(v2{m[i].m[12]-gCam.eye.x,m[i].m[14]-gCam.eye.z})<rdRfD)&&rdSph(rdPl,mulP(m[i],g->c),g->r*rdScale(m[i]))){memcpy(d+out*68,m[i].m,64);uint32_t t=tint?tint[i]:0xffffffffu;memcpy(d+out*68+64,&t,4);out++;} if(!rdInstPtr)glUnmapBuffer(GL_ARRAY_BUFFER);
@@ -455,7 +455,7 @@ void rdInst(GpuMesh h,const m4*m,const uint32_t*tint,int n){ RdMesh*g=rdGet(h); 
     m+=k;if(tint)tint+=k;n-=k; } }
 void rdUI(const UiV*v,int n){ rdUiBuf.insert(rdUiBuf.end(),v,v+n); }
 static m4 rdSunM(v3 c,float half,int res){ v3 r=norm(cross(v3{0,1,0},gSunDir)),u=cross(gSunDir,r); float tx=2*half/res,x=floorf(dot(c,r)/tx)*tx,y=floorf(dot(c,u)/tx)*tx,z=dot(c,gSunDir); v3 q=r*x+u*y+gSunDir*z; return ortho(-half,half,-half,half,0,half*2+400)*lookAt(q+gSunDir*(half+200),q,{0,1,0}); }
-static void rdShadow(int k,const m4&vp,void(*dw)()){ gPass=k?PS_SHADOW_DYN:PS_SHADOW_STATIC; int n=k?RD_DYS:RD_SHS; glBindFramebuffer(GL_FRAMEBUFFER,rdShF[k]);glViewport(0,0,n,n);glDepthMask(GL_TRUE);glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glClear(GL_DEPTH_BUFFER_BIT);glEnable(GL_POLYGON_OFFSET_FILL);glPolygonOffset(2.f,4.f);
+static void rdShadow(int k,const m4&vp,void(*dw)()){ gPass=k?PS_SHADOW_DYN:PS_SHADOW_STATIC; int n=k?RD_DYS:RD_SHS; glBindFramebuffer(GL_FRAMEBUFFER,rdShF[k]);glViewport(0,0,n,n);glDepthMask(GL_TRUE);glEnable(GL_DEPTH_TEST);glDepthFunc(GL_LEQUAL);glClear(GL_DEPTH_BUFFER_BIT);glEnable(GL_POLYGON_OFFSET_FILL);glPolygonOffset(k?1.1f:1.6f,k?1.5f:2.5f);
   rdCur=vp;rdPlanes(vp,rdPl);rdUsing=-1;for(auto&p:rdPS){glUseProgram(p.p);glUniformMatrix4fv(p.vp,1,0,vp.m);glUniform1f(p.time,gTime);} dw(); glDisable(GL_POLYGON_OFFSET_FILL); }
 #ifdef RD_HQ
 #define RD_SCENE GL_RGB10_A2

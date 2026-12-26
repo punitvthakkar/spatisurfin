@@ -5,7 +5,7 @@ struct TgwStatue{ v2 p; float yaw,scale,base; uint8_t kind; uint32_t tint; };
 struct TgwLamp{ v2 p; float yaw; uint8_t type; };
 struct TgwFloat{ v2 p; float phase,reach; uint8_t kind; };
 enum TgwKind{ TK_BISON=ST_COUNT,TK_BOAR,TK_HOUND,TK_FOX,TK_HARE,TK_END };   // below ST_COUNT: the shared statues
-enum TgwFloatKind{ TF_BOAT,TF_SWAN,TF_DUCK,TF_KINDS };
+enum TgwFloatKind{ TF_BOAT,TF_KINDS };
 const int TGW_LAMPS=6;
 
 static const v2 tgwColumn{-365.1f,-56.5f};
@@ -260,11 +260,6 @@ static Mesh tgwFloatSculpt(int kind){
     for(int i=0;i+1<n;i++)for(int k=0;k<6;k++){ m.quad(P[i][k+1],P[i][k],P[i+1][k],P[i+1][k+1],M_STEEL_PAINT,rgb(60,104,84),{0,0},{1,1}); v3 u{0,.03f*K,0}; m.quad(P[i][k]+u,P[i][k+1]+u,P[i+1][k+1]+u,P[i+1][k]+u,M_PLANKS,hull,{0,0},{1,1}); }
     for(int i=0;i+1<n;i++)for(int k:{0,6})m.tube(P[i][k],P[i+1][k],.035f*K,5,M_WOOD,hull); for(float z:{-1.1f,.1f,1.2f})m.box(v3{0,.16f,z}*K,v3{.6f,.02f,.13f}*K,0,M_PLANKS,hull);
     for(int s=-1;s<=1;s+=2){ m.tube(v3{s*.3f,.34f,.35f}*K,v3{s*2.f,-.06f,-.25f}*K,.022f*K,6,M_WOOD,rgb(226,190,130)); m.box(v3{s*2.15f,-.1f,-.3f}*K,v3{.24f,.012f,.07f}*K,s*.33f,M_WOOD,rgb(226,190,130)); } return m; }
-  bool swan=kind==TF_SWAN; const float k=swan?16:30,s=k; uint32_t body=swan?rgb(250,250,248):rgb(128,112,96),head=swan?rgb(250,250,248):rgb(34,92,62); TgwFig g{&m,F,s,M_CLOTH,body,14}; float L=swan?.55f:.24f,R=swan?.2f:.09f;
-  TgwRing b[7]={{g.at(0,R*.9f,-L*1.1f),.004f*s,.004f*s,0},{g.at(0,R*.62f,-L*.8f),R*.45f*s,R*.35f*s,0},{g.at(0,R*.4f,-L*.35f),R*.95f*s,R*.85f*s,0},{g.at(0,R*.35f,L*.15f),R*s,R*.9f*s,0},{g.at(0,R*.35f,L*.55f),R*.8f*s,R*.75f*s,0},{g.at(0,R*.5f,L*.8f),R*.4f*s,R*.45f*s,0},{g.at(0,R*.6f,L*.9f),.01f*s,.01f*s,0}}; tgwLoft(m,b,7,F.r,16,M_CLOTH,body);
-  float hy=swan?.62f:.2f,hz=swan?.5f:.24f; TgwRing n[7]={{g.at(0,R*.5f,L*.62f),R*.42f*s,R*.42f*s,0},{g.at(0,R+hy*.12f,L*.92f),R*.28f*s,R*.28f*s,0},{g.at(0,hy*.55f,L*.84f),R*.22f*s,R*.22f*s,0},{g.at(0,hy*.85f,hz*.9f),R*.2f*s,R*.2f*s,0},{g.at(0,hy,hz),R*.26f*s,R*.26f*s,0},{g.at(0,hy*.99f,hz+R*.35f),R*.22f*s,R*.2f*s,0},{g.at(0,hy*.95f,hz+R*.5f),R*.08f*s,R*.08f*s,0}}; tgwLoft(m,n,7,F.r,10,M_CLOTH,head);
-  TgwRing q[3]={{g.at(0,hy*.97f,hz+R*.42f),R*.13f*s,R*.1f*s,0},{g.at(0,hy*.93f,hz+R*.85f),R*.12f*s,R*.05f*s,0},{g.at(0,hy*.92f,hz+R*.95f),.002f*s,.002f*s,0}}; tgwLoft(m,q,3,F.r,7,M_CLOTH,swan?rgb(232,112,40):rgb(214,176,50));
-  for(int e=-1;e<=1;e+=2){ TgwRing w[5]={{g.at(e*R*.7f,R*.8f,L*.4f),R*.1f*s,R*.2f*s,0},{g.at(e*R*.85f,R*.95f,0),R*.16f*s,R*.55f*s,.05f},{g.at(e*R*.75f,R*1.05f,-L*.45f),R*.14f*s,R*.45f*s,.08f},{g.at(e*R*.4f,R*1.1f,-L*.85f),R*.08f*s,R*.2f*s,.08f},{g.at(e*R*.2f,R*1.1f,-L*1.05f),.003f*s,.003f*s,0}}; tgwLoft(m,w,5,F.r,10,M_CLOTH,swan?rgb(244,244,242):rgb(146,136,126),5); }
   return m; }
 
 static void tgwLantern(Mesh&iron,Mesh&glass,v3 p,float r,float h,int seg){
@@ -306,12 +301,12 @@ void tgwInit(){
   rdLightStatic({-795,3.6f,410},v3{1.f,.68f,.34f}*7.f,16,LK_LAMP); rdLightStatic({-781,3.6f,398},v3{1.f,.68f,.34f}*7.f,16,LK_LAMP); rdLightStatic({-1338,3.6f,310},v3{1.f,.68f,.34f}*6.f,14,LK_LAMP);
   for(int k=0;k<4;k++){ v3 d=yawFwd(tgwAxisYaw+PI*.25f+k*PI*.5f)*17.f; rdLightStatic({tgwColumn.x+d.x,14.f,tgwColumn.y+d.z},v3{1.f,.84f,.62f}*16.f,34,LK_SHOP); }
   for(int k=0;k<8;k++){ float side=k&1?1.f:-1.f; rdLightStatic({tgwColumn.x+side*8,20.f+(k/2)*14.5f,tgwColumn.y+side*5},v3{1.f,.87f,.66f}*20.f,22,LK_SHOP); }
-  tgwLaunch(TF_BOAT,12,5,811); tgwLaunch(TF_SWAN,10,3,517); tgwLaunch(TF_DUCK,34,2.4f,933); }
+  tgwLaunch(TF_BOAT,12,5,811); }
 
 void tgwStep(float){}
 
 static m4 tgwFloatPose(const TgwFloat&f){
-  const float unit[TF_KINDS]={1/8.f,1/16.f,1/30.f},pace[TF_KINDS]={.06f,.07f,.12f}; float a=f.phase+gTime*pace[f.kind],wob=sinf(gTime*.9f+f.phase*3);
+  const float unit[TF_KINDS]={1/8.f},pace[TF_KINDS]={.06f}; float a=f.phase+gTime*pace[f.kind],wob=sinf(gTime*.9f+f.phase*3);
   v2 p=f.p+v2{cosf(a),sinf(a*2)*.5f}*f.reach,v=v2{-sinf(a),cosf(a*2)}; float s=unit[f.kind];
   return trs({p.x,tgwWaterY+.015f*wob,p.y},atan2f(v.x,-v.y),.012f*wob,.02f*sinf(gTime*1.1f+f.phase),{s,s,s}); }
 

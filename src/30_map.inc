@@ -32,6 +32,16 @@ static inline int mpSlopeAt(float x,float z,float&y){int n=mpNSl.load(std::memor
   int b=-1;for(int i=0;i<n;i++){const MpSlope&s=mpSl[i];v2 d=v2{x,z}-s.c;float u=dot(d,s.f);if(fabsf(u)>s.half.y||fabsf(dot(d,s.r))>s.half.x)continue;float h=lerp(s.y0,s.y1,.5f+.5f*u/s.half.y);if(b<0||h>y){b=i;y=h;}}return b;}
 void mapNoBlock(int bld){if(bld>=0&&bld<(int)mpNB.size())mpNB[bld]=1;}
 
+// The map data describes one real building as several outlines inside each other. Drawing them all puts two walls and two roofs in the same place, which
+// flickers. An outline inside a building at least as tall is not drawn; one that rises out of a lower building starts at that building's roof.
+static std::vector<uint8_t> mpNudge; bool mapNudged(int b){ return b>=0&&b<(int)mpNudge.size()&&mpNudge[b]; }
+static void mpNest(){ mpNudge.assign(gMap.b.size(),0); struct Q{v2 lo,hi;float ar;int i;}; std::vector<Q> q; q.reserve(gMap.b.size()); for(size_t i=0;i<gMap.b.size();i++){ const Bld&b=gMap.b[i]; v2 lo=b.p[0],hi=lo; float ar=0; for(int k=0;k<b.n;k++){ lo=mpMin(lo,b.p[k]);hi=mpMax(hi,b.p[k]); const v2 e=b.p[k],f=b.p[(k+1)%b.n]; ar+=e.x*f.y-f.x*e.y; } q.push_back({lo,hi,fabsf(ar)*.5f,(int)i}); }
+  std::sort(q.begin(),q.end(),[](const Q&a,const Q&b){return a.lo.x<b.lo.x;}); int gone=0,up=0,near=0;
+  for(size_t a=0;a<q.size();a++)for(size_t e=a+1;e<q.size()&&q[e].lo.x<q[a].hi.x;e++){ if(q[e].lo.y>=q[a].hi.y||q[e].hi.y<=q[a].lo.y)continue; const Q&S=q[a].ar<=q[e].ar?q[a]:q[e],&L=&S==&q[a]?q[e]:q[a]; const float ix=std::min(S.hi.x,L.hi.x)-std::max(S.lo.x,L.lo.x),iy=std::min(S.hi.y,L.hi.y)-std::max(S.lo.y,L.lo.y); if(ix*iy<.8f*(S.hi.x-S.lo.x)*(S.hi.y-S.lo.y)){ Bld&s=gMap.b[S.i]; const Bld&l=gMap.b[L.i]; if(ix<1||iy<1||mpNudge[S.i]||mpNudge[L.i]||std::min(s.h,l.h)-std::max(s.minh,l.minh)<.3f)continue; const float x0=std::max(S.lo.x,L.lo.x),y0=std::max(S.lo.y,L.lo.y); int in=0; for(int y=0;y<6&&in<2;y++)for(int x=0;x<6;x++){ const float X=x0+ix*(x+.47f)/6,Y=y0+iy*(y+.53f)/6; in+=mpIn(s.p,s.n,X,Y)&&mpIn(l.p,l.n,X,Y); } if(in>=2){ mpNudge[S.i]=1; if(fabsf(s.h-l.h)<.05f)s.h-=.05f; near++; } continue; }
+    Bld&s=gMap.b[S.i]; const Bld&l=gMap.b[L.i]; if(s.h-s.minh<.3f||l.h-l.minh<.3f||l.minh>s.minh+.3f||s.minh>l.h-.35f||s.use==BU_LANDMARK||l.use==BU_LANDMARK)continue;
+    int in=0,both=0; for(int y=0;y<9;y++)for(int x=0;x<9;x++){ const float X=lerp(S.lo.x,S.hi.x,(x+.47f)/9),Y=lerp(S.lo.y,S.hi.y,(y+.53f)/9); if(!mpIn(s.p,s.n,X,Y))continue; in++; both+=mpIn(l.p,l.n,X,Y); } if(!in||both<in*.9f)continue;
+    if(s.h<=l.h+.4f){ s.h=s.minh=0; gone++; } else if(l.h>4){ s.minh=l.h-.3f; up++; } }
+  LOGI("nested outlines: %d hidden, %d start on a roof, %d step back",gone,up,near); }
 void mapLoad(int id){
   std::lock_guard<std::mutex> lk(mpMx); mpGen++;mpNSl=0;mpNPit=0;
   gMap.b.clear();gMap.r.clear();gMap.a.clear();gMap.n.clear();gMap.str="";mpWall.clear();mpSeg.clear();mpBB.clear();mpWet.clear();mpW=mpH=0;
@@ -54,6 +64,7 @@ void mapLoad(int id){
   gMap.b.erase(std::remove_if(gMap.b.begin(),gMap.b.end(),[](const Bld&b){return b.minh>=2.5f&&b.minh<=4.6f&&b.h-b.minh<1.3f&&b.use==BU_SHED;}),gMap.b.end());
   for(Bld&b:gMap.b){ if(b.minh<2.5f||b.minh>4.6f||b.h-b.minh<2.2f||b.use==BU_LANDMARK)continue; v2 lo=b.p[0],hi=lo;for(int k=1;k<b.n;k++){lo=mpMin(lo,b.p[k]);hi=mpMax(hi,b.p[k]);} bool path=false;
     for(const Road&r:gMap.r){ if(path)break; if(r.kind>RD_STEPS)continue; for(int k=0;k+1<r.n&&!path;k++){ v2 A=r.p[k],B=r.p[k+1]; if(std::max(A.x,B.x)<lo.x||std::min(A.x,B.x)>hi.x||std::max(A.y,B.y)<lo.y||std::min(A.y,B.y)>hi.y)continue; int n=1+(int)(len(B-A)*.5f); for(int i=0;i<=n&&!path;i++){v2 q=lerp(A,B,(float)i/n);path=mpIn(b.p,b.n,q.x,q.y);} } } if(!path)b.minh=0; }
+  mpNest();
   mpNB.assign(gMap.b.size(),0);
   std::vector<std::pair<int,int>> t; auto add=[&](v2 lo,v2 hi,int i){mpBox(lo,hi,[&](int c){t.push_back({c,i});});};
   for(size_t i=0;i<gMap.b.size();i++){const Bld&b=gMap.b[i];v2 lo=b.p[0],hi=lo;for(int k=1;k<b.n;k++){lo=mpMin(lo,b.p[k]);hi=mpMax(hi,b.p[k]);}mpBB.push_back({lo.x,lo.y,hi.x,hi.y});add(lo,hi,(int)i);} mpBuild(mpGB,t);t.clear();

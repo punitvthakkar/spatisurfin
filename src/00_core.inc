@@ -165,7 +165,7 @@ inline constexpr double gOrg[MAP_N][2]={{52.5290,13.4050},{52.4995,13.4205},{52.
 inline v2 geo(int map,double lat,double lon){return{(float)((lon-gOrg[map][1])*111320*cos(gOrg[map][0]*3.14159265358979/180)),(float)(-(lat-gOrg[map][0])*110574)};}
 enum AreaId{PL_ISLAND,PL_ALEX,PL_KOTTI,PL_SCHOENHAUSER,PL_INSEL,PL_TOUR,PL_TEMPELHOF,PL_SIEGESSAEULE,PL_BRANDENBURG,PL_COUNT};
 inline constexpr int areaMap(int a){return a==PL_KOTTI?MAP_KREUZBERG:a==PL_TEMPELHOF?MAP_TEMPELHOF:a==PL_SIEGESSAEULE||a==PL_BRANDENBURG?MAP_TIERGARTEN:MAP_MITTE;}
-void mapLoad(int id); void mapNear(v2 p,float r,std::vector<int>&blds,std::vector<int>&roads,std::vector<int>&areas,std::vector<int>&nodes);
+void mapLoad(int id); bool mapNudged(int b); void mapNear(v2 p,float r,std::vector<int>&blds,std::vector<int>&roads,std::vector<int>&areas,std::vector<int>&nodes);
 struct Hit{bool on; v3 p,n; float t; uint8_t mat;};
 float mapGround(float x,float z,float y,v3*n=nullptr,uint8_t*mat=nullptr);
 bool mapPush(v3&p,float r,float h);
@@ -173,7 +173,7 @@ Hit mapRay(v3 a,v3 dir,float len);
 void mapSolid(v2 c,v2 half,float yaw,float y0,float y1,uint8_t kind); struct Rail{v3 a,b;}; void mapRail(v3 a,v3 b); bool mapRailNear(v3 p,float r,Rail&out);
 bool mapWater(float x,float z);
 void cityTile(Mesh&,v2 lo,v2 hi,v3 origin,int lod); void streetTile(Mesh&,v2 lo,v2 hi,v3 origin,int lod); void landmarkTile(Mesh&,v2 lo,v2 hi,v3 origin,int lod);
-void birdsInit(); void birdsStep(float dt); void birdsDraw();
+void birdsInit(); void birdsStep(float dt); void birdsDraw(); void wbInit(); void wbStep(float dt); void wbDraw();
 void jannoTile(Mesh&,v2 lo,v2 hi,v3 origin,int lod); void jannoInit(); bool jannoOwns(int bld); bool jannoOwnsRoadside(v2 p); void jannoStep(float dt); void jannoDraw();
 void landmarkInit();
 bool landmarkOwns(int bld);
